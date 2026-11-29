@@ -239,7 +239,8 @@ final class ClipCoordinator {
     }
 
     private func didCopyFromIsland(preview: String) {
-        IslandManager.shared.sync(items: ClipStorage.shared.items)
+        // KHÔNG sync lại đảo động ở đây: dữ liệu không đổi, sync sẽ ghi đè state
+        // và xoá mất dấu ✓ vừa hiện (lỗi của bản 5).
         PiPKeepAlive.shared.flashCopied(preview: preview)
         Notifier.shared.copied(detail: preview)
     }

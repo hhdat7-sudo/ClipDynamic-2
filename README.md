@@ -1,10 +1,29 @@
-# ClipDynamic — bảng tạm + Dynamic Island (bản 1.5)
+# ClipDynamic — bảng tạm + Dynamic Island (bản 1.6)
 
 App nhẹ (không thư viện ngoài, không CoreData), lưu mọi thứ bạn copy và hiện trên đảo động.
 
 ---
 
-## 0. Bản 1.5 có gì mới — PiP hiện nội dung, chạy song song Đảo động, có thông báo
+## 0. Bản 1.6 có gì mới — sửa lỗi biên dịch + 2 lỗi hành vi
+
+**1. Sửa lỗi build (exit code 65)**
+- Lớp `PiPKeepAlive` bản 1.5 dùng `nonisolated override init()` trên một lớp kế thừa `NSObject` lại vừa `@MainActor` — Swift 6 compiler báo lỗi *actor isolation* ở phần này.
+  Bản 1.6 bỏ hẳn `NSObject` (không cần thiết), `init` để riêng tư bình thường → hết lỗi.
+- Bỏ luôn `extension ... : @preconcurrency AVPictureInPictureSampleBufferPlaybackDelegate` và các hàm `nonisolated`.
+  Delegate của AVKit giờ nằm ở một lớp **proxy** riêng (không `@MainActor`), proxy nhảy về main bằng `Task { @MainActor in ... }`.
+- Phần vẽ thẻ, tạo video đen, tạo WAV được đưa ra **hàm tự do** ở cuối file → không còn chỗ nào vướng isolation.
+
+**2. Dấu ✓ trên Đảo động không còn bị xoá ngay sau khi bấm sao chép**
+- Nguyên nhân: sau khi copy, `ClipCoordinator` gọi `IslandManager.sync()` → dựng lại state **không có** `lastCopiedID` → dấu ✓ vừa hiện bị ghi đè mất.
+- Sửa: không sync lại khi chỉ copy (dữ liệu không đổi), và `sync()` giữ nguyên `lastCopiedID` nếu danh sách dòng chưa thay đổi.
+
+**3. Kéo thanh thông báo / vuốt màn hình không còn tự bật khung PiP**
+- Nguyên nhân: `canStartPictureInPictureAutomaticallyFromInline = true` khiến iOS tự mở PiP mỗi khi có tương tác ngoài khung.
+- Sửa: đặt `false` ở cả 2 engine — PiP chỉ bật khi app thực sự vào nền.
+
+---
+
+## 0a. Bản 1.5 có gì mới — PiP hiện nội dung, chạy song song Đảo động, có thông báo
 
 **1. Khung PiP không còn đen thui — nó hiện luôn nội dung vừa copy**
 - Cửa sổ PiP giờ vẽ nội dung thật (khung 512×512): tên app, 3 mục mới nhất trong bảng tạm, dòng "Copied…".

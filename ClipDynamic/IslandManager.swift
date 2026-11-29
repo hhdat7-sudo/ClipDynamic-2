@@ -47,7 +47,13 @@ final class IslandManager: ObservableObject {
         let rows = items.prefix(3).map {
             ClipRow(id: $0.id, kind: $0.kind, preview: $0.preview)
         }
-        let state = ClipDynamicAttributes.ContentState(rows: Array(rows), total: items.count)
+
+        var state = ClipDynamicAttributes.ContentState(rows: rows, total: items.count)
+        // Giữ nguyên dấu ✓ vừa bấm nếu danh sách chưa đổi
+        // (bản 5 bị lỗi: sync ngay sau khi copy làm dấu ✓ biến mất).
+        if let previous = lastState, previous.rows == rows {
+            state.lastCopiedID = previous.lastCopiedID
+        }
 
         if let live = activity, live.activityState == .active {
             guard state != lastState else {
