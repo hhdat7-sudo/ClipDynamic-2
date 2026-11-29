@@ -1,10 +1,30 @@
-# ClipDynamic — bảng tạm + Dynamic Island (bản 1.2)
+# ClipDynamic — bảng tạm + Dynamic Island (bản 1.3)
 
 App nhẹ (không thư viện ngoài, không CoreData), lưu mọi thứ bạn copy và hiện trên đảo động.
 
 ---
 
-## 0. Bản 1.2 có gì mới
+## 0. Bản 1.3 có gì mới — chạy nền bằng PiP
+
+**Vấn đề:** trước đây app bị iOS treo vài giây sau khi bạn vuốt ra (về Home hoặc sang app khác). App treo → vòng quét clipboard dừng → copy ở app khác không được lưu.
+
+**Cách sửa:** thêm module **PiPKeepAlive** — giữ app sống ở nền bằng 2 lớp:
+
+1. **Video đen 16×16 tự sinh** (AVAssetWriter, lưu cache, không cần file trong bundle) phát lặp trong `AVPlayerLayer`. Khi app vào nền, iOS tự mở **cửa sổ PiP nhỏ** → app được phép chạy tiếp.
+2. **File WAV im lặng** phát lặp với audio session `.playback` + `.mixWithOthers` (không cắt nhạc bạn đang nghe) → iOS coi app là "đang phát audio nền" nên không treo.
+
+Kèm theo:
+- `UIBackgroundModes = audio` trong Info.plist.
+- Xin thêm ~30 giây `beginBackgroundTask` lúc vào nền để kịp bật PiP.
+- Vòng quét clipboard **không còn bị dừng** khi app ra nền (`scenePhase == .background` không `stop()` nữa).
+- Đọc clipboard thất bại ở nền → **không đóng dấu `changeCount`**, để lúc quay lại app còn đọc đúng nội dung đó (không mất).
+- Công tắc **"Giữ chạy nền bằng PiP"** trong app để bật/tắt.
+
+⚠️ Cửa sổ PiP nhỏ đó **đừng tắt** — tắt là iOS treo app lại như cũ. Muốn dừng hẳn thì gạt công tắc trong app.
+
+---
+
+## 0b. Bản 1.2 có gì mới
 
 **1. Nút "sao chép" ngay trên đảo động** — mỗi dòng trong đảo (màn hình khoá và bản mở rộng) có nút 📄 riêng. Bấm là nội dung đó vào thẳng clipboard, **không mở app**, bấm xong nút đổi thành dấu ✓ xanh.
 
@@ -51,10 +71,11 @@ Bấm "Mở bảng tạm"  →  app mở sheet ~1/4 màn hình, chạm 1 dòng l
 
 ## 3. Một giới hạn của iOS bạn cần biết (không phải lỗi app)
 
-iOS **không cho app nào chạy nền và đọc clipboard liên tục**. Vì vậy:
+iOS không cho app chạy nền "chay". Muốn chạy nền phải đang phát video/audio — đó là lý do bản 1.3 dùng PiP.
 
-- App đang mở (hoặc vừa quay lại foreground) → đảo hiện **ngay lập tức**.
-- App đã bị hệ thống treo hẳn → nội dung vẫn được lưu, nhưng đảo chỉ cập nhật khi bạn mở lại app một nhịp.
+- Bật **"Giữ chạy nền bằng PiP"** (mặc định bật) → vuốt ra vẫn quét, đảo cập nhật theo.
+- Cửa sổ PiP mà bạn tắt đi, hoặc iOS tự thu hồi → app bị treo như cũ, mở app lên là chạy lại.
+- Nếu iOS chưa cấp quyền dán (Cài đặt → ClipDynamic → Dán từ ứng dụng khác → Cho phép) thì ở nền app không đọc được nội dung — nó giữ mốc lại và lưu ngay khi bạn quay về app, không mất nội dung.
 
 Muốn bấm 1 phát là mở app để quét ngay:
 

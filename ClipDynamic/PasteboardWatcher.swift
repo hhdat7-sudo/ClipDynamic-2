@@ -91,7 +91,13 @@ final class PasteboardWatcher: ObservableObject {
             syncChangeCount()
 
         case .unreadable:
-            // iOS chưa cho đọc -> thử lại vài nhịp, quá 3 lần thì bỏ qua mốc này
+            // iOS chưa cho đọc nội dung.
+            //  - Ở nền (app bị treo / chưa cấp quyền dán): KHÔNG đóng dấu mốc,
+            //    để khi quay lại app còn đọc được đúng nội dung đó.
+            //  - Ở foreground: thử lại vài nhịp rồi mới bỏ qua, tránh hỏi "Cho phép dán" mãi.
+            if UIApplication.shared.applicationState == .background {
+                return
+            }
             if failAtChangeCount != current {
                 failAtChangeCount = current
                 failCount = 0

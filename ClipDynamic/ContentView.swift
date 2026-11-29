@@ -11,8 +11,10 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @ObservedObject private var watcher = PasteboardWatcher.shared
+    @ObservedObject private var keepAlive = PiPKeepAlive.shared
 
     @AppStorage("retentionDays") private var retentionDays: Int = 1
+    @AppStorage("pipKeepAlive") private var keepAliveEnabled: Bool = true
 
     @State private var showSheet = false
     @State private var toast: String?
@@ -23,6 +25,7 @@ struct ContentView: View {
             List {
                 statusSection
                 pasteSection
+                backgroundSection
                 retentionSection
                 listSection
             }
@@ -76,6 +79,15 @@ struct ContentView: View {
             }
             PasteboardWatcher.shared.start()
             island.sync(items: store.items)
+            if keepAliveEnabled { keepAlive.start() }
+        }
+        .onChange(of: keepAliveEnabled) { _, on in
+            if on {
+                keepAlive.start()
+                PasteboardWatcher.shared.start()
+            } else {
+                keepAlive.stop()
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -85,7 +97,13 @@ struct ContentView: View {
                 PasteboardWatcher.shared.pollNow()
                 island.sync(items: store.items)
             case .background, .inactive:
-                PasteboardWatcher.shared.stop()
+                // Có PiP giữ nền thì KHÔNG dừng vòng quét nữa
+                if keepAliveEnabled, keepAlive.isRunning {
+                    PasteboardWatcher.shared.start()
+                    store.purgeExpired(retentionDays: retentionDays)
+                } else {
+                    PasteboardWatcher.shared.stop()
+                }
             @unknown default:
                 break
             }
@@ -142,8 +160,10 @@ struct ContentView: View {
                     .font(.caption)
                     .foregroundStyle(watcher.isRunning ? .green : .secondary)
                 Text(watcher.isRunning
-                     ? "Đang theo dõi bộ nhớ tạm (app đang mở)"
-                     : "Tạm dừng theo dõi khi app ở nền")
+                     ? (keepAlive.isRunning
+                        ? "Đang theo dõi cả khi ở app khác (nhờ PiP)"
+                        : "Đang theo dõi bộ nhớ tạm (app đang mở)")
+                     : "Đang tạm dừng theo dõi")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -151,6 +171,26 @@ struct ContentView: View {
             Text("Dán từ ứng dụng khác")
         } footer: {
             Text("Copy ở app khác rồi quay lại đây là tự lưu. Nếu iOS hỏi “Cho phép dán?” thì chọn Cho phép — đổi lại ở Cài đặt › ClipDynamic › Dán từ ứng dụng khác.")
+                .font(.caption2)
+        }
+    }
+
+    private var backgroundSection: some View {
+        Section {
+            Toggle(isOn: $keepAliveEnabled) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Giữ chạy nền bằng PiP")
+                        .font(.subheadline.weight(.semibold))
+                    Text(keepAlive.isPiPActive
+                         ? "Đang chạy: có cửa sổ PiP nhỏ, app không bị treo."
+                         : "Vuốt app ra vẫn quét clipboard — có cửa sổ PiP nhỏ ở góc màn hình.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                }
+            }
+        } footer: {
+            Text("iOS chỉ cho app chạy nền khi đang phát video/audio. Bật mục này thì app phát 1 video đen 16×16 trong cửa sổ PiP — đừng tắt cửa sổ PiP đó, tắt là iOS treo app. Muốn dừng hẳn thì gạt công tắc này.")
                 .font(.caption2)
         }
     }
