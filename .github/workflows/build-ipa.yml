@@ -1,0 +1,59 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ClipDynamic.xcodeproj \
+            -scheme ClipDynamic \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tail -120
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/ClipDynamic.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::Build không tạo ra ClipDynamic.app"
+            ls -la build/Build/Products || true
+            exit 1
+          fi
+          ls -la "$APP" "$APP/PlugIns" || true
+          rm -rf out && mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out
+          ditto -c -k --sequesterRsrc --keepParent Payload ../ClipDynamic-unsigned.ipa
+          cd ..
+          unzip -l ClipDynamic-unsigned.ipa
+          du -h ClipDynamic-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipDynamic-unsigned-ipa
+          path: ClipDynamic-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
