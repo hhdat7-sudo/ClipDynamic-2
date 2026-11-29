@@ -1,10 +1,57 @@
-# ClipDynamic — bảng tạm + Dynamic Island (bản 1.6)
+# ClipDynamic — bảng tạm + Dynamic Island (bản 1.8)
 
 App nhẹ (không thư viện ngoài, không CoreData), lưu mọi thứ bạn copy và hiện trên đảo động.
 
 ---
 
-## 0. Bản 1.6 có gì mới — sửa lỗi biên dịch + 2 lỗi hành vi
+## 0. Bản 1.8 — copy là báo ngay, và không im lặng bỏ qua nữa
+
+**Triệu chứng bạn gặp:** copy xong không thấy thông báo nào, và nội dung không được lưu khi app ở nền.
+
+**Nguyên nhân thật (không phải PiP hỏng trước tiên):**
+
+1. Ở nền, iOS **không cho app đọc nội dung bộ nhớ tạm** (`UIPasteboard.string` trả về `nil`)
+   cho tới khi bạn cấp quyền *Cài đặt › ClipDynamic › Dán từ ứng dụng khác › Cho phép*.
+   Bản 1.7 gặp trường hợp này thì **thử 3 nhịp rồi tự đóng dấu `changeCount`** → coi như đã xử lý
+   → nội dung bị nuốt, và **không bắn một thông báo nào**. Đó chính là "im ru".
+2. Lớp giữ nền chỉ có PiP. PiP không mở được (máy tắt "Hình trong hình", hoặc iOS từ chối
+   `startPictureInPicture()` lúc vừa vào nền) → app bị treo → vòng quét dừng → càng không có gì xảy ra.
+
+**Bản 1.8 sửa:**
+
+- **Báo ngay khi phát hiện vừa copy.** Chỉ cần `changeCount` đổi là có thông báo
+  "Có nội dung mới trong bảng tạm — chạm để lưu", kể cả khi iOS đang chặn đọc nội dung.
+  Chạm vào thông báo là app mở và lưu ngay.
+- **Không bao giờ tự đóng dấu khi đọc hụt.** Nội dung được giữ lại để lần sau đọc tiếp;
+  quay lại app là tự lưu (chỉ hỏi "Cho phép dán" đúng một lần).
+- **Giữ nền 2 lớp.** Thêm phiên âm thanh nền (WAV im lặng lặp) chạy song song PiP —
+  PiP có lỗi thì app **vẫn chạy**, vẫn quét và vẫn báo. Có watchdog 5 giây tự bật lại
+  audio/PiP nếu bị hệ thống ngắt.
+- **Màn hình chính hiện rõ quyền**: thông báo đã bật chưa, quyền dán có bị chặn không,
+  kèm nút mở thẳng Cài đặt và nút "Lưu nội dung đang chờ".
+- **Sửa mốc thời gian khung hình PiP** (bản cũ lệch 600 lần khiến khung dễ trắng/đen)
+  và chỉ cho PTS tăng dần.
+
+**Cách dùng đúng (30 giây, làm 1 lần):**
+
+1. Mở ClipDynamic → bấm **Mở Cài đặt để bật thông báo** → bật *Cho phép thông báo*.
+2. Trong Cài đặt › ClipDynamic → **Dán từ ứng dụng khác** → chọn **Cho phép**.
+3. Giữ công tắc "Giữ chạy nền bằng PiP" bật, rồi thoát ra app khác copy thử.
+   Có thông báo ngay, và nội dung nằm trong danh sách.
+
+Nếu bước 2 để "Hỏi": lần copy đầu tiên iOS sẽ hỏi "Cho phép dán?" — chọn **Cho phép**.
+Từ lần sau app tự lưu, không hỏi lại.
+
+---
+
+## 0a. Bản 1.7 — sửa lỗi biên dịch `requiresFlushToResumeDecoding`
+
+`requiresFlushToResumeDecoding` là thuộc tính **chỉ đọc** trên iOS 18 SDK; bản 1.6 gán giá trị cho nó
+nên build fail (exit 65). Bản 1.7 bỏ dòng gán đó. Workflow cũng in sẵn các dòng `error:` ở đầu log.
+
+---
+
+## 0b. Bản 1.6 — sửa lỗi biên dịch + 2 lỗi hành vi
 
 **1. Sửa lỗi build (exit code 65)**
 - Lớp `PiPKeepAlive` bản 1.5 dùng `nonisolated override init()` trên một lớp kế thừa `NSObject` lại vừa `@MainActor` — Swift 6 compiler báo lỗi *actor isolation* ở phần này.
@@ -23,7 +70,7 @@ App nhẹ (không thư viện ngoài, không CoreData), lưu mọi thứ bạn c
 
 ---
 
-## 0a. Bản 1.5 có gì mới — PiP hiện nội dung, chạy song song Đảo động, có thông báo
+## 0c. Bản 1.5 — PiP hiện nội dung, chạy song song Đảo động, có thông báo
 
 **1. Khung PiP không còn đen thui — nó hiện luôn nội dung vừa copy**
 - Cửa sổ PiP giờ vẽ nội dung thật (khung 512×512): tên app, 3 mục mới nhất trong bảng tạm, dòng "Copied…".
@@ -51,7 +98,7 @@ App nhẹ (không thư viện ngoài, không CoreData), lưu mọi thứ bạn c
 
 ---
 
-## 0b. Bản 1.3 có gì mới — chạy nền bằng PiP
+## 0d. Bản 1.3 — chạy nền bằng PiP
 
 **Vấn đề:** trước đây app bị iOS treo vài giây sau khi bạn vuốt ra (về Home hoặc sang app khác). App treo → vòng quét clipboard dừng → copy ở app khác không được lưu.
 

@@ -12,6 +12,7 @@ struct ContentView: View {
 
     @ObservedObject private var watcher = PasteboardWatcher.shared
     @ObservedObject private var keepAlive = PiPKeepAlive.shared
+    @ObservedObject private var notifier = Notifier.shared
 
     @AppStorage("retentionDays") private var retentionDays: Int = 1
     @AppStorage("pipKeepAlive") private var keepAliveEnabled: Bool = true
@@ -22,6 +23,7 @@ struct ContentView: View {
         NavigationStack {
             List {
                 statusSection
+                permissionSection
                 pasteSection
                 backgroundSection
                 retentionSection
@@ -54,6 +56,12 @@ struct ContentView: View {
             .environmentObject(island)
         }
         .onOpenURL { url in
+            if url.host == "capture" {
+                // Bấm vào thông báo "Có nội dung mới" -> đọc và lưu ngay
+                PasteboardWatcher.shared.capturePendingNow()
+                island.sync(items: store.items)
+                return
+            }
             if url.host == "sheet" || url.absoluteString.contains("sheet") {
                 pasteNow()
                 showSheet = true
@@ -62,6 +70,7 @@ struct ContentView: View {
         .onAppear {
             // Coordinator nối clipboard -> Dynamic Island -> cửa sổ PiP -> thông báo
             ClipCoordinator.shared.start()
+            Notifier.shared.refreshAuthorization()
             island.sync(items: store.items)
         }
         .onChange(of: keepAliveEnabled) { _, on in
@@ -143,6 +152,80 @@ struct ContentView: View {
         }
     }
 
+    private var permissionSection: some View {
+        Section {
+            HStack(spacing: 12) {
+                Circle()
+                    .fill(notifier.notificationsEnabled ? Color.green : Color.orange)
+                    .frame(width: 9, height: 9)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(notifier.notificationsEnabled ? "Thông báo đã bật" : "Thông báo chưa bật")
+                        .font(.subheadline.weight(.semibold))
+                    Text(notifier.notificationsEnabled
+                         ? "Copy ở app khác là có thông báo ngay, kể cả khi ClipDynamic đang ở nền."
+                         : "Chưa có quyền thông báo thì iOS không hiện popup khi bạn copy.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 2)
+
+            if !notifier.notificationsEnabled {
+                Button {
+                    Notifier.shared.openSystemSettings()
+                } label: {
+                    Label("Mở Cài đặt để bật thông báo", systemImage: "bell.badge")
+                        .font(.subheadline.weight(.semibold))
+                }
+            }
+
+            HStack(spacing: 12) {
+                Circle()
+                    .fill(watcher.needsPastePermission ? Color.orange : Color.green)
+                    .frame(width: 9, height: 9)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(watcher.needsPastePermission ? "iOS đang chặn đọc bộ nhớ tạm" : "Quyền dán đang ổn")
+                        .font(.subheadline.weight(.semibold))
+                    Text(watcher.needsPastePermission
+                         ? "Cài đặt › ClipDynamic › Dán từ ứng dụng khác › Cho phép. Xong là nội dung tự lưu ở nền."
+                         : "Đã đọc được nội dung bạn copy.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 2)
+
+            if watcher.needsPastePermission {
+                Button {
+                    Notifier.shared.openSystemSettings()
+                } label: {
+                    Label("Mở Cài đặt › Dán từ ứng dụng khác", systemImage: "hand.raised.slash")
+                        .font(.subheadline.weight(.semibold))
+                }
+
+                Button {
+                    PasteboardWatcher.shared.capturePendingNow()
+                } label: {
+                    Label("Lưu nội dung đang chờ", systemImage: "arrow.down.doc")
+                        .font(.subheadline.weight(.semibold))
+                }
+            }
+        } header: {
+            Text("Thông báo & quyền")
+        } footer: {
+            Text("iOS chỉ cho app đọc bộ nhớ tạm khi bạn đồng ý. Bật “Dán từ ứng dụng khác = Cho phép” thì copy ở app khác là ClipDynamic tự lưu và báo ngay, không hỏi lại.")
+                .font(.caption2)
+        }
+    }
+
     private var pasteSection: some View {
         Section {
             Button {
@@ -158,7 +241,7 @@ struct ContentView: View {
                     .foregroundStyle(watcher.isRunning ? .green : .secondary)
                 Text(watcher.isRunning
                      ? (keepAlive.isRunning
-                        ? "Đang theo dõi cả khi ở app khác (nhờ PiP)"
+                        ? "Đang theo dõi cả khi ở app khác (PiP + âm thanh nền)"
                         : "Đang theo dõi bộ nhớ tạm (app đang mở)")
                      : "Đang tạm dừng theo dõi")
                     .font(.caption)
@@ -252,11 +335,13 @@ struct ContentView: View {
 
     private func pasteNow() {
         let before = store.items.count
-        PasteboardWatcher.shared.pollNow(force: true)
+        PasteboardWatcher.shared.capturePendingNow()
         island.sync(items: store.items)
 
         if store.items.count > before {
             say("Đã lưu nội dung vừa copy")
+        } else if PasteboardWatcher.shared.needsPastePermission {
+            say("iOS chưa cho đọc — chọn “Cho phép dán”, hoặc bật Dán từ ứng dụng khác trong Cài đặt")
         } else {
             say("Bộ nhớ tạm không có gì mới")
         }

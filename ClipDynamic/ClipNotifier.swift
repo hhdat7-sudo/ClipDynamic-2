@@ -1,14 +1,15 @@
 // ClipNotifier.swift
-// Thông báo "đã lưu" + bộ điều phối chung.
+// Thông báo + bộ điều phối chung — bản 8.
 //
 // Có 2 kiểu thông báo, tự chọn theo tình huống:
 //   1. App đang mở  -> banner trượt từ trên xuống (không cần quyền gì).
-//   2. App ở nền    -> notification hệ thống (cần quyền thông báo, hỏi 1 lần).
+//   2. App ở nền    -> notification hệ thống (cần quyền thông báo).
 //
-// ClipCoordinator là chỗ duy nhất nối các mảnh lại với nhau:
-//   clipboard mới -> lưu -> cập nhật Dynamic Island -> cập nhật cửa sổ PiP
-//   -> hiện thông báo.
-// Nhờ vậy Dynamic Island và PiP chạy SONG SONG, không cái nào tắt cái kia.
+// BẢN 8 thêm:
+//   - `detectedButBlocked()`: iOS chặn đọc bộ nhớ tạm ở nền -> vẫn bắn notification
+//     NGAY khi phát hiện vừa copy ("Có nội dung mới — chạm để lưu").
+//   - Notification có âm thanh + mở app qua clipdynamic://capture khi chạm.
+//   - Theo dõi trạng thái quyền thông báo để giao diện hiện đúng và mở Cài đặt.
 
 import Foundation
 import SwiftUI
@@ -18,11 +19,12 @@ import Combine
 
 // MARK: - Nội dung 1 banner
 
-struct ClipBanner: Identifiable, Equatable {
+struct ClipBanner: Identifiable {
     let id = UUID()
     var icon: String
     var title: String
     var detail: String
+    var tint: Color = .green
 }
 
 // MARK: - Notifier
@@ -34,49 +36,95 @@ final class Notifier: ObservableObject {
 
     @Published private(set) var banner: ClipBanner?
 
+    /// Trạng thái quyền thông báo hệ thống
+    @Published private(set) var authorization: UNAuthorizationStatus = .notDetermined
+
+    var notificationsEnabled: Bool {
+        authorization == .authorized || authorization == .provisional || authorization == .ephemeral
+    }
+
     private var hideTask: Task<Void, Never>?
     private var askedForPermission = false
 
     private init() {}
 
-    /// Hỏi quyền thông báo (chỉ 1 lần / lần chạy app)
+    // MARK: - Quyền
+
+    /// Hỏi quyền thông báo (1 lần / lần chạy app)
     func requestPermission() {
+        refreshAuthorization()
+
         guard !askedForPermission else { return }
         askedForPermission = true
 
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { [weak self] _, _ in
+            Task { @MainActor in self?.refreshAuthorization() }
+        }
     }
+
+    func refreshAuthorization() {
+        UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
+            let status = settings.authorizationStatus
+            Task { @MainActor in
+                self?.authorization = status
+            }
+        }
+    }
+
+    func openSystemSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+    }
+
+    // MARK: - Sự kiện
 
     /// Vừa lưu được 1 mục mới
     func saved(detail: String, count: Int) {
         let text = detail.isEmpty ? "Nội dung mới đã nằm trong bảng tạm." : detail
         show(icon: "checkmark.circle.fill", title: "Đã lưu vào ClipDynamic", detail: text)
-        postLocal(title: "Đã lưu vào ClipDynamic", body: text)
+        postLocal(title: "Đã lưu vào ClipDynamic", body: text, sound: .default)
         _ = count
     }
 
     /// Vừa sao chép 1 mục
     func copied(detail: String) {
         let text = detail.isEmpty ? "Sẵn sàng dán ở app khác." : detail
-        show(icon: "doc.on.doc.fill", title: "Đã sao chép", detail: text)
+        show(icon: "doc.on.doc.fill", title: "Đã sao chép", detail: text, tint: .teal)
+    }
+
+    /// Phát hiện vừa copy nhưng iOS chưa cho đọc nội dung
+    func detectedButBlocked() {
+        if UIApplication.shared.applicationState == .active {
+            show(
+                icon: "hand.raised.fill",
+                title: "iOS đang chặn đọc bộ nhớ tạm",
+                detail: "Chọn “Cho phép dán” khi iOS hỏi, hoặc bật Cài đặt › ClipDynamic › Dán từ ứng dụng khác.",
+                tint: .orange
+            )
+        }
+        postLocal(
+            title: "Có nội dung mới trong bảng tạm",
+            body: "Chạm để lưu ngay vào ClipDynamic",
+            sound: .default
+        )
     }
 
     /// Thông báo thường
     func info(_ text: String) {
-        show(icon: "info.circle.fill", title: "ClipDynamic", detail: text)
+        show(icon: "info.circle.fill", title: "ClipDynamic", detail: text, tint: .blue)
     }
 
     // MARK: private
 
-    private func show(icon: String, title: String, detail: String) {
+    private func show(icon: String, title: String, detail: String, tint: Color = .green) {
         hideTask?.cancel()
 
         withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
-            banner = ClipBanner(icon: icon, title: title, detail: detail)
+            banner = ClipBanner(icon: icon, title: title, detail: detail, tint: tint)
         }
 
         hideTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            try? await Task.sleep(nanoseconds: 3_200_000_000)
             guard !Task.isCancelled, let self else { return }
             withAnimation(.easeIn(duration: 0.20)) {
                 self.banner = nil
@@ -84,14 +132,16 @@ final class Notifier: ObservableObject {
         }
     }
 
-    private func postLocal(title: String, body: String) {
-        // App đang mở thì banner là đủ, không bắn thêm notification
+    /// Chỉ bắn notification khi app không ở foreground (foreground đã có banner).
+    private func postLocal(title: String, body: String, sound: UNNotificationSound? = nil) {
         guard UIApplication.shared.applicationState != .active else { return }
 
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        content.sound = nil
+        content.sound = sound
+        content.userInfo = ["deepLink": "clipdynamic://capture"]
+        content.threadIdentifier = "clipdynamic.capture"
 
         let request = UNNotificationRequest(
             identifier: UUID().uuidString,
@@ -114,7 +164,7 @@ struct BannerHost: View {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: banner.icon)
                         .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.green)
+                        .foregroundStyle(banner.tint)
                         .padding(.top, 1)
 
                     VStack(alignment: .leading, spacing: 2) {
@@ -126,7 +176,7 @@ struct BannerHost: View {
                             Text(banner.detail)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
-                                .lineLimit(2)
+                                .lineLimit(3)
                         }
                     }
 
@@ -167,9 +217,15 @@ final class ClipCoordinator {
         guard !started else { return }
         started = true
 
-        PasteboardWatcher.shared.onNewItem = { [weak self] count in
-            // Closure này được tạo trong ngữ cảnh MainActor nên gọi trực tiếp an toàn
-            self?.didCaptureNewItem(count: count)
+        PasteboardWatcher.shared.onNewItem = { [weak self] count, entry in
+            self?.didCaptureNewItem(count: count, entry: entry)
+        }
+
+        // iOS chặn đọc ở nền -> vẫn phải báo ngay cho người dùng biết
+        PasteboardWatcher.shared.onUnreadable = { [weak self] _ in
+            guard let self else { return }
+            Notifier.shared.detectedButBlocked()
+            self.refreshIsland()
         }
 
         copyObserver = NotificationCenter.default.addObserver(
@@ -195,12 +251,16 @@ final class ClipCoordinator {
     func appBecameActive(retentionDays: Int) {
         ClipStorage.shared.purgeExpired(retentionDays: retentionDays)
 
+        Notifier.shared.refreshAuthorization()
+
         if UserDefaults.standard.object(forKey: "pipKeepAlive") as? Bool ?? true {
             PiPKeepAlive.shared.start()
         }
 
         PasteboardWatcher.shared.start()
-        PasteboardWatcher.shared.pollNow()
+
+        // Đọc lại ngay: nếu đang có nội dung chờ (copy lúc ở nền) thì lưu luôn.
+        PasteboardWatcher.shared.capturePendingNow()
 
         let items = ClipStorage.shared.items
         IslandManager.shared.sync(items: items)
@@ -212,9 +272,8 @@ final class ClipCoordinator {
         ClipStorage.shared.purgeExpired(retentionDays: retentionDays)
 
         if UserDefaults.standard.object(forKey: "pipKeepAlive") as? Bool ?? true {
+            // Giữ app sống: PiP + phiên âm thanh nền
             PiPKeepAlive.shared.start()
-        } else {
-            PasteboardWatcher.shared.stop()
         }
 
         let items = ClipStorage.shared.items
@@ -224,17 +283,20 @@ final class ClipCoordinator {
 
     // MARK: - Sự kiện
 
-    private func didCaptureNewItem(count: Int) {
-        let items = ClipStorage.shared.items
-
+    private func didCaptureNewItem(count: Int, entry: ClipEntry?) {
         // 1. Dynamic Island
-        IslandManager.shared.sync(items: items)
+        refreshIsland()
 
         // 2. Cửa sổ PiP: hiện thẻ "Đã lưu ✓"
-        PiPKeepAlive.shared.present(items: items, justSaved: items.first)
+        PiPKeepAlive.shared.present(items: ClipStorage.shared.items, justSaved: entry)
 
         // 3. Thông báo
-        let detail = items.first?.isImage == true ? "Ảnh mới đã được lưu." : (items.first?.preview ?? "")
+        let detail: String
+        if let entry {
+            detail = entry.isImage ? "Ảnh mới đã được lưu." : entry.preview
+        } else {
+            detail = "Nội dung mới đã được lưu."
+        }
         Notifier.shared.saved(detail: detail, count: count)
     }
 
@@ -243,5 +305,9 @@ final class ClipCoordinator {
         // và xoá mất dấu ✓ vừa hiện (lỗi của bản 5).
         PiPKeepAlive.shared.flashCopied(preview: preview)
         Notifier.shared.copied(detail: preview)
+    }
+
+    private func refreshIsland() {
+        IslandManager.shared.sync(items: ClipStorage.shared.items)
     }
 }

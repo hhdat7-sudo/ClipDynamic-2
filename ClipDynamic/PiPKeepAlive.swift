@@ -1,5 +1,16 @@
 // PiPKeepAlive.swift
-// v6 — Cửa sổ PiP hiển thị nội dung + giữ app chạy nền.
+// v8 — Cửa sổ PiP hiển thị nội dung + giữ app chạy nền.
+//
+// v8 sửa phần "app bị treo ở nền nên không quét được clipboard":
+//   • Thêm lớp giữ nền thứ hai bằng phiên âm thanh (.playback + WAV im lặng lặp).
+//     PiP có bật được hay không thì app vẫn chạy, vòng quét vẫn quay.
+//   • Theo dõi ngắt âm thanh / reset audio, tự bật lại.
+//   • Watchdog 5 giây: audio tắt thì bật lại, PiP rơi thì thử bật lại (có giãn cách).
+//   • Chuẩn bị sẵn khung + audio ngay khi app sắp vào nền (willResignActive)
+//     thay vì đợi didEnterBackground xong mới làm.
+//   • Sửa mốc thời gian khung hình (PTS bám theo đồng hồ của synchronizer) —
+//     bản cũ PTS chạy chậm 600 lần nên khung PiP dễ trắng/đen.
+//
 //
 // Thay đổi so với v5 (bản v5 không biên dịch được):
 //   • Bỏ toàn bộ @preconcurrency / nonisolated override init / extension
@@ -57,6 +68,7 @@ final class PiPKeepAlive: ObservableObject {
     private var tickerTask: Task<Void, Never>?
     private var resetTask: Task<Void, Never>?
     private var frameIndex: Int64 = 0
+    private var lastPTS = CMTime.zero
 
     // Engine dự phòng (video đen)
     private var fallbackPlayer: AVQueuePlayer?
@@ -70,6 +82,8 @@ final class PiPKeepAlive: ObservableObject {
     private var silentPlayer: AVAudioPlayer?
     private var observers: [NSObjectProtocol] = []
     private var bgTask: UIBackgroundTaskIdentifier = .invalid
+    private var audioWatchdog: Task<Void, Never>?
+    private var lastPiPAttempt = Date.distantPast
 
     private let canvasSize = 512
 
@@ -84,16 +98,19 @@ final class PiPKeepAlive: ObservableObject {
     func start() {
         guard !isRunning else { return }
 
-        guard isSupported else {
-            lastError = "Máy này không hỗ trợ PiP — chỉ theo dõi khi app đang mở."
-            return
-        }
-
         activateAudioSession()
         startSilentAudio()
         observeLifecycle()
+        observeAudioSession()
 
         isRunning = true
+        startAudioWatchdog()
+
+        guard isSupported else {
+            lastError = "Máy này không hỗ trợ PiP — vẫn giữ nền bằng âm thanh."
+            return
+        }
+
         attachHost()
         buildContentEngine()
         startTicker()
@@ -104,6 +121,8 @@ final class PiPKeepAlive: ObservableObject {
         resetTask = nil
         tickerTask?.cancel()
         tickerTask = nil
+        audioWatchdog?.cancel()
+        audioWatchdog = nil
 
         for token in observers {
             NotificationCenter.default.removeObserver(token)
@@ -317,7 +336,16 @@ final class PiPKeepAlive: ObservableObject {
             layer.flush()
         }
 
-        let sample = makeSampleBuffer(from: buffer, index: frameIndex)
+        // PTS bám theo đồng hồ thật của synchronizer (bản cũ lệch 600 lần ->
+        // khung bị coi là quá khứ, PiP dễ trắng/đen). Luôn tăng dần để layer
+        // không từ chối khung trùng mốc thời gian.
+        var now = synchronizer?.currentTime() ?? CMTime(value: frameIndex, timescale: 1)
+        if now <= lastPTS {
+            now = CMTimeAdd(lastPTS, CMTime(value: 1, timescale: 600))
+        }
+        lastPTS = now
+
+        let sample = makeSampleBuffer(from: buffer, at: now)
         guard let sample else { return }
 
         layer.enqueue(sample)
@@ -452,7 +480,100 @@ final class PiPKeepAlive: ObservableObject {
             Task { @MainActor in self?.enterForeground() }
         }
 
-        observers = [bg, fg]
+        // Chuẩn bị trước khi iOS đẩy app xuống nền: mở audio + làm nóng khung vẽ
+        let resign = center.addObserver(
+            forName: UIApplication.willResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.prepareForBackground() }
+        }
+
+        let active = center.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.ensureSilentAudioPlaying() }
+        }
+
+        observers = [bg, fg, resign, active]
+    }
+
+    // MARK: - Âm thanh nền (lớp giữ nền thứ hai, không phụ thuộc PiP)
+
+    private func observeAudioSession() {
+        let center = NotificationCenter.default
+
+        let interrupted = center.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt ?? 0
+            let type = AVAudioSession.InterruptionType(rawValue: raw)
+            Task { @MainActor in
+                guard let self, self.isRunning, type == .ended else { return }
+                self.activateAudioSession()
+                self.ensureSilentAudioPlaying()
+            }
+        }
+
+        let reset = center.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isRunning else { return }
+                self.silentPlayer = nil
+                self.activateAudioSession()
+                self.ensureSilentAudioPlaying()
+            }
+        }
+
+        observers.append(contentsOf: [interrupted, reset])
+    }
+
+    private func startAudioWatchdog() {
+        guard audioWatchdog == nil else { return }
+
+        audioWatchdog = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard !Task.isCancelled, let self, self.isRunning else { return }
+
+                // 1. Âm thanh nền phải luôn chạy
+                self.ensureSilentAudioPlaying()
+
+                // 2. Ở nền mà PiP rơi -> thử bật lại, tối đa 30 giây 1 lần
+                guard UIApplication.shared.applicationState != .active,
+                      self.isSupported,
+                      !self.isPiPActive,
+                      Date().timeIntervalSince(self.lastPiPAttempt) > 30
+                else { continue }
+
+                if let controller = self.pip, controller.isPictureInPicturePossible {
+                    self.lastPiPAttempt = Date()
+                    controller.startPictureInPicture()
+                }
+            }
+        }
+    }
+
+    /// Gọi ngay trước khi app rời trạng thái active.
+    private func prepareForBackground() {
+        guard isRunning else { return }
+
+        activateAudioSession()
+        ensureSilentAudioPlaying()
+        attachHost()
+
+        if isSupported, engine == .content {
+            buildContentEngine()
+            // Đẩy 1 khung tươi để layer chắc chắn có nội dung trước khi vào nền
+            if let buffer = cachedBuffer { enqueue(buffer) }
+        }
     }
 
     private func enterBackground() {
@@ -489,14 +610,18 @@ final class PiPKeepAlive: ObservableObject {
         guard let controller = pip else { return }
         if controller.isPictureInPictureActive { return }
 
+        if attempt == 0 {
+            lastPiPAttempt = Date()
+        }
+
         if controller.isPictureInPicturePossible {
             controller.startPictureInPicture()
             return
         }
 
-        if attempt < 8 {
+        if attempt < 12 {
             Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 250_000_000)
+                try? await Task.sleep(nanoseconds: 300_000_000)
                 self?.startPiP(attempt: attempt + 1)
             }
             return
@@ -505,7 +630,9 @@ final class PiPKeepAlive: ObservableObject {
         if engine == .content {
             switchToFallback()
         } else {
-            lastError = "Không bật được cửa sổ PiP. Kiểm tra Cài đặt › ClipDynamic › Hình trong hình."
+            // Không có PiP vẫn không chết: phiên âm thanh nền giữ app chạy,
+            // vòng quét clipboard và thông báo vẫn hoạt động.
+            lastError = "Chưa mở được khung PiP — app vẫn chạy nền bằng âm thanh. Kiểm tra Cài đặt › ClipDynamic › Hình trong hình nếu muốn có khung."
         }
     }
 
@@ -637,7 +764,7 @@ private func cardLine(for entry: ClipEntry) -> String {
     return one.count > 34 ? String(one.prefix(34)) + "…" : one
 }
 
-private func makeSampleBuffer(from buffer: CVPixelBuffer, index: Int64) -> CMSampleBuffer? {
+private func makeSampleBuffer(from buffer: CVPixelBuffer, at presentationTime: CMTime) -> CMSampleBuffer? {
     var format: CMFormatDescription?
     CMVideoFormatDescriptionCreateForImageBuffer(
         allocator: kCFAllocatorDefault,
@@ -646,11 +773,11 @@ private func makeSampleBuffer(from buffer: CVPixelBuffer, index: Int64) -> CMSam
     )
     guard let description = format else { return nil }
 
-    // PTS tăng dần nhưng luôn chậm hơn đồng hồ thật -> khung được hiện ngay
-    // (kèm cờ DisplayImmediately bên dưới) nên cửa sổ PiP không bao giờ trống.
+    // Mốc thời gian = thời điểm hiện tại của đồng hồ phát, mỗi khung sống 1 giây
+    // (ticker đẩy lại 1 giây/lần) -> khung luôn "đang hiện", PiP không trống.
     var timing = CMSampleTimingInfo(
-        duration: CMTime(value: 6, timescale: 600),
-        presentationTimeStamp: CMTime(value: index, timescale: 600),
+        duration: CMTime(value: 1, timescale: 1),
+        presentationTimeStamp: presentationTime,
         decodeTimeStamp: .invalid
     )
 
