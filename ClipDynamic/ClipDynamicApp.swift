@@ -14,6 +14,9 @@ struct ClipDynamicApp: App {
             ContentView()
                 .environmentObject(store)
                 .environmentObject(island)
+                .overlay(alignment: .top) {
+                    BannerHost()
+                }
         }
     }
 }

@@ -50,6 +50,15 @@ enum ClipActionBridge {
         // Bỏ qua thay đổi do chính app gây ra -> không lưu lại thành mục mới
         UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: "lastChangeCount")
         UserDefaults.standard.set(true, forKey: "hasChangeBaseline")
+
+        // Báo cho app biết để hiện thông báo + đổi thẻ trong cửa sổ PiP.
+        // NotificationCenter có ở cả 2 target nên dòng này an toàn.
+        NotificationCenter.default.post(
+            name: .clipDynamicDidCopy,
+            object: nil,
+            userInfo: ["preview": e.isImage ? "Ảnh" : e.preview]
+        )
+
         return true
     }
 

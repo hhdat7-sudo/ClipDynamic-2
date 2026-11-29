@@ -17,8 +17,6 @@ struct ContentView: View {
     @AppStorage("pipKeepAlive") private var keepAliveEnabled: Bool = true
 
     @State private var showSheet = false
-    @State private var toast: String?
-    @State private var toastTask: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
@@ -55,17 +53,6 @@ struct ContentView: View {
             .environmentObject(store)
             .environmentObject(island)
         }
-        .overlay(alignment: .bottom) {
-            if let toast {
-                Text(toast)
-                    .font(.footnote.weight(.medium))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .padding(.bottom, 28)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
-        }
         .onOpenURL { url in
             if url.host == "sheet" || url.absoluteString.contains("sheet") {
                 pasteNow()
@@ -73,13 +60,9 @@ struct ContentView: View {
             }
         }
         .onAppear {
-            PasteboardWatcher.shared.onNewItem = { _ in
-                island.sync(items: store.items)
-                say("Đã lưu vào bảng tạm")
-            }
-            PasteboardWatcher.shared.start()
+            // Coordinator nối clipboard -> Dynamic Island -> cửa sổ PiP -> thông báo
+            ClipCoordinator.shared.start()
             island.sync(items: store.items)
-            if keepAliveEnabled { keepAlive.start() }
         }
         .onChange(of: keepAliveEnabled) { _, on in
             if on {
@@ -92,18 +75,10 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
-                store.purgeExpired(retentionDays: retentionDays)
-                PasteboardWatcher.shared.start()
-                PasteboardWatcher.shared.pollNow()
-                island.sync(items: store.items)
+                ClipCoordinator.shared.appBecameActive(retentionDays: retentionDays)
             case .background, .inactive:
                 // Có PiP giữ nền thì KHÔNG dừng vòng quét nữa
-                if keepAliveEnabled, keepAlive.isRunning {
-                    PasteboardWatcher.shared.start()
-                    store.purgeExpired(retentionDays: retentionDays)
-                } else {
-                    PasteboardWatcher.shared.stop()
-                }
+                ClipCoordinator.shared.appBecameBackground(retentionDays: retentionDays)
             @unknown default:
                 break
             }
@@ -141,6 +116,28 @@ struct ContentView: View {
                         .font(.body.weight(.semibold))
                 }
                 .buttonStyle(.borderless)
+            }
+            .padding(.vertical, 2)
+
+            HStack(spacing: 12) {
+                Circle()
+                    .fill(keepAlive.isPiPActive ? Color.green : (keepAlive.isRunning ? Color.cyan : Color.secondary))
+                    .frame(width: 9, height: 9)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(keepAlive.isPiPActive ? "Cửa sổ PiP đang chạy" : (keepAlive.isRunning ? "PiP đã sẵn sàng" : "PiP đang tắt"))
+                        .font(.subheadline.weight(.semibold))
+                    Text(keepAlive.lastError ?? "Khung vuông nhỏ ở góc màn hình, hiện luôn nội dung vừa copy.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: 0)
+
+                Text(keepAlive.engine == .content ? "nội dung" : "giữ nền")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
             }
             .padding(.vertical, 2)
         }
@@ -182,15 +179,15 @@ struct ContentView: View {
                     Text("Giữ chạy nền bằng PiP")
                         .font(.subheadline.weight(.semibold))
                     Text(keepAlive.isPiPActive
-                         ? "Đang chạy: có cửa sổ PiP nhỏ, app không bị treo."
-                         : "Vuốt app ra vẫn quét clipboard — có cửa sổ PiP nhỏ ở góc màn hình.")
+                         ? "Đang chạy: khung PiP hiện nội dung vừa copy, app không bị treo."
+                         : "Vuốt app ra vẫn quét clipboard — khung PiP nhỏ ở góc màn hình.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(3)
                 }
             }
         } footer: {
-            Text("iOS chỉ cho app chạy nền khi đang phát video/audio. Bật mục này thì app phát 1 video đen 16×16 trong cửa sổ PiP — đừng tắt cửa sổ PiP đó, tắt là iOS treo app. Muốn dừng hẳn thì gạt công tắc này.")
+            Text("Khung PiP là hình vuông và hiện luôn nội dung vừa lưu. Muốn nhỏ như icon app thì kéo 2 ngón vào khung — iOS sẽ nhớ kích thước cho lần sau. Cửa sổ này chạy song song với Đảo động. Đừng bấm tắt (X) trên khung PiP, tắt là iOS treo app; muốn dừng hẳn thì gạt công tắc này.")
                 .font(.caption2)
         }
     }
@@ -265,16 +262,10 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Toast
+    // MARK: - Toast (giờ do Notifier vẽ banner trên cùng)
 
     private func say(_ text: String) {
-        toastTask?.cancel()
-        withAnimation(.easeOut(duration: 0.18)) { toast = text }
-        toastTask = Task {
-            try? await Task.sleep(nanoseconds: 1_400_000_000)
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeIn(duration: 0.18)) { toast = nil }
-        }
+        Notifier.shared.info(text)
     }
 }
 

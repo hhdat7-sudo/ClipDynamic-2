@@ -9,6 +9,7 @@
 import Foundation
 import ActivityKit
 import Combine
+import UIKit
 
 @MainActor
 final class IslandManager: ObservableObject {
@@ -64,6 +65,13 @@ final class IslandManager: ObservableObject {
         if let old = activity {
             Task { await old.end(nil, dismissalPolicy: .immediate) }
             activity = nil
+        }
+
+        // iOS không cho TẠO Live Activity mới khi app đang ở nền.
+        // Đang ở nền thì giữ nguyên trạng thái, đợi quay lại app sẽ tạo.
+        if UIApplication.shared.applicationState == .background {
+            isLive = false
+            return
         }
 
         do {

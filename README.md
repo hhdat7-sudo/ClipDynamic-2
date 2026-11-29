@@ -1,10 +1,38 @@
-# ClipDynamic — bảng tạm + Dynamic Island (bản 1.3)
+# ClipDynamic — bảng tạm + Dynamic Island (bản 1.5)
 
 App nhẹ (không thư viện ngoài, không CoreData), lưu mọi thứ bạn copy và hiện trên đảo động.
 
 ---
 
-## 0. Bản 1.3 có gì mới — chạy nền bằng PiP
+## 0. Bản 1.5 có gì mới — PiP hiện nội dung, chạy song song Đảo động, có thông báo
+
+**1. Khung PiP không còn đen thui — nó hiện luôn nội dung vừa copy**
+- Cửa sổ PiP giờ vẽ nội dung thật (khung 512×512): tên app, 3 mục mới nhất trong bảng tạm, dòng "Copied…".
+- Copy được mục mới → khung PiP nhảy sang thẻ **"Đã lưu ✓"** (dấu ✓ xanh to) trong ~4 giây, rồi tự về lại danh sách.
+- Bấm nút sao chép trên Đảo động → khung PiP hiện **"Đã sao chép"** + nội dung đó.
+- Kỹ thuật: `AVSampleBufferDisplayLayer` + `AVSampleBufferRenderSynchronizer`, mỗi giây đẩy lại 1 khung (cờ `DisplayImmediately`) nên khung không bị trắng/đen.
+- Nếu máy/iOS không nhận kiểu PiP vẽ nội dung, app **tự lui về** kiểu video đen cũ (vẫn giữ nền được) — không mất chức năng chạy nền.
+
+**2. Khung nhỏ, đúng hình dạng icon**
+- Nội dung là hình **vuông 1:1** nên cửa sổ PiP nhỏ nhất mà iOS cho phép (iOS chỉ co giãn khung theo tỉ lệ video, không cho đặt kích thước tuỳ ý).
+- Muốn nhỏ hơn nữa: **chụm 2 ngón trên khung PiP** — iOS nhớ kích thước cho lần sau.
+
+**3. Đảo động và PiP chạy song song**
+- Bản 4 tắt PiP mỗi khi app quay lại, và hay đụng nhau. Bản này có `ClipCoordinator` làm chỗ duy nhất điều phối:
+  clipboard mới → lưu → cập nhật Đảo động **và** cập nhật PiP **và** báo thông báo, không cái nào tắt cái kia.
+- Sửa luôn lỗi bản 4: ở nền iOS không cho tạo Live Activity mới, giờ app **không thử tạo** khi đang ở nền (tránh báo lỗi giả), quay lại app là đảo tự dựng lại.
+- Lưu ý thật: khi cửa sổ PiP đang bật, iOS dùng phần Đảo động để hiện chỉ báo phát PiP, nên **nội dung Live Activity tạm bị che**; đóng PiP là đảo hiện lại. Đó là giới hạn của iOS, app không đổi được.
+
+**4. Thông báo khi lưu được nội dung**
+- App đang mở → **banner trượt từ trên xuống** (icon ✓ xanh, "Đã lưu vào ClipDynamic" + nội dung). Không cần quyền gì.
+- App ở nền → **notification hệ thống** (hỏi quyền 1 lần ở lần chạy đầu). Bấm vào là mở app.
+- Nút sao chép trên Đảo động cũng bắn thông báo "Đã sao chép" + thẻ trong PiP.
+
+**File mới:** `ClipNotifier.swift` (banner + notification + `ClipCoordinator`). `PiPKeepAlive.swift` được viết lại để vẽ nội dung; phần video đen giữ làm dự phòng.
+
+---
+
+## 0b. Bản 1.3 có gì mới — chạy nền bằng PiP
 
 **Vấn đề:** trước đây app bị iOS treo vài giây sau khi bạn vuốt ra (về Home hoặc sang app khác). App treo → vòng quét clipboard dừng → copy ở app khác không được lưu.
 
@@ -24,7 +52,7 @@ Kèm theo:
 
 ---
 
-## 0b. Bản 1.2 có gì mới
+## 0c. Bản 1.2 có gì mới
 
 **1. Nút "sao chép" ngay trên đảo động** — mỗi dòng trong đảo (màn hình khoá và bản mở rộng) có nút 📄 riêng. Bấm là nội dung đó vào thẳng clipboard, **không mở app**, bấm xong nút đổi thành dấu ✓ xanh.
 
@@ -135,6 +163,8 @@ ClipDynamic/
   ClipStorage.swift           lưu JSON + ảnh, tự xoá theo hạn
   PasteboardWatcher.swift     quét clipboard 0,4s/lần
   IslandManager.swift         tạo/cập nhật/kết thúc Live Activity
+  PiPKeepAlive.swift          cửa sổ PiP: vẽ nội dung + giữ app chạy nền
+  ClipNotifier.swift          banner + notification + ClipCoordinator
   ClipDynamicAttributes.swift ⚠️ SHARED — có trong cả 2 target
   Info.plist                  NSSupportsLiveActivities + URL scheme
 ClipDynamicLiveActivity/

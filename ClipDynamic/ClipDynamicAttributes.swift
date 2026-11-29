@@ -27,6 +27,12 @@ struct ClipDynamicAttributes: ActivityAttributes, Sendable {
     }
 }
 
+extension Notification.Name {
+    /// Bắn ra khi nút sao chép trên đảo động vừa ghi vào clipboard.
+    /// Khai báo ở file shared nên cả app và extension đều dùng được.
+    static let clipDynamicDidCopy = Notification.Name("ClipDynamicDidCopy")
+}
+
 /// Một mục trong bảng tạm.
 /// Đặt ở file shared để cả extension cũng đọc được clips.json khi cần.
 struct ClipEntry: Codable, Identifiable, Hashable, Sendable {
