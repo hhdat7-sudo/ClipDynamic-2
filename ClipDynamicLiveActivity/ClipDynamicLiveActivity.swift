@@ -1,72 +1,124 @@
 // ClipDynamicLiveActivity.swift
-// ClipDynamic — Dynamic Island / Lock Screen UI
-// iOS 18.0, ActivityKit + WidgetKit
+// Dynamic Island + màn hình khoá.
 //
-// LƯU Ý: ClipDynamicAttributes KHÔNG khai báo ở đây nữa.
-// Nó nằm ở ClipDynamic/ClipDynamicAttributes.swift và được compile vào cả 2 target.
+// @main BẮT BUỘC có — thiếu là build ra .appex nhưng hệ thống không load,
+// đảo động không bao giờ hiện dù code đúng.
 
 import ActivityKit
 import WidgetKit
 import SwiftUI
 
-// MARK: - Widget
 struct ClipDynamicLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ClipDynamicAttributes.self) { context in
-            // Lock screen banner (bắt buộc phải có)
-            HStack(spacing: 12) {
-                Image(systemName: "doc.on.clipboard")
-                    .font(.title3)
-                    .foregroundStyle(.blue)
-                Text(context.state.previewText)
-                    .lineLimit(1)
-                    .font(.subheadline)
-                Spacer(minLength: 0)
-                Text("\(context.state.itemCount)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+
+            // ===== Màn hình khoá / banner =====
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.on.clipboard.fill")
+                        .font(.footnote.weight(.bold))
+                        .foregroundStyle(.cyan)
+                    Text("Bảng tạm")
+                        .font(.caption.weight(.semibold))
+                    Spacer(minLength: 0)
+                    Text("\(context.state.total)")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.secondary)
+                }
+
+                ForEach(context.state.rows.prefix(3)) { row in
+                    MiniRow(row: row)
+                }
             }
-            .padding()
-            .activityBackgroundTint(Color.black.opacity(0.55))
+            .padding(14)
+            .widgetURL(URL(string: "clipdynamic://sheet"))
+            .activityBackgroundTint(Color.black.opacity(0.72))
             .activitySystemActionForegroundColor(.white)
 
         } dynamicIsland: { context in
+
             DynamicIsland {
-                // Expanded — hiện khi nhấn giữ
+
+                // ===== Mở rộng (nhấn giữ) =====
                 DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: "doc.on.clipboard")
-                        .font(.title2)
-                        .foregroundStyle(.blue)
+                    Image(systemName: "doc.on.clipboard.fill")
+                        .font(.title3)
+                        .foregroundStyle(.cyan)
+                        .padding(.leading, 4)
                 }
+
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text("\(context.state.itemCount) items")
-                        .font(.caption)
+                    Text("\(context.state.total) mục")
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
+                        .padding(.trailing, 6)
                 }
+
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(context.state.previewText)
-                        .font(.body)
-                        .lineLimit(3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal)
+                    VStack(alignment: .leading, spacing: 5) {
+                        if context.state.rows.isEmpty {
+                            Text("Chưa có gì trong bảng tạm")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(context.state.rows.prefix(3)) { row in
+                                MiniRow(row: row)
+                            }
+                        }
+
+                        Link(destination: URL(string: "clipdynamic://sheet")!) {
+                            HStack(spacing: 4) {
+                                Text("Mở bảng tạm")
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 8, weight: .bold))
+                            }
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.cyan)
+                        }
+                        .padding(.top, 1)
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 2)
                 }
+
             } compactLeading: {
-                Image(systemName: "doc.on.clipboard")
-                    .foregroundStyle(.blue)
+                Image(systemName: "doc.on.clipboard.fill")
+                    .foregroundStyle(.cyan)
             } compactTrailing: {
-                Text("\(context.state.itemCount)")
-                    .font(.caption2)
+                Text("\(context.state.total)")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.cyan)
             } minimal: {
-                Image(systemName: "doc.on.clipboard")
+                Image(systemName: "doc.on.clipboard.fill")
+                    .foregroundStyle(.cyan)
             }
+            .keylineTint(.cyan)
         }
     }
 }
 
-// MARK: - Entry point của extension
-// App extension dạng Widget BẮT BUỘC phải có @main + WidgetBundle.
-// Thiếu phần này thì build ra .appex nhưng bundle không load được,
-// Live Activity không bao giờ hiện dù code đúng.
+// Một dòng gọn bên trong đảo / màn hình khoá
+private struct MiniRow: View {
+    let row: ClipRow
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: row.isImage ? "photo" : "text.alignleft")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.secondary)
+                .frame(width: 12)
+
+            Text(row.preview.isEmpty ? "—" : row.preview)
+                .font(.caption2)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+// ===== Entry point của extension =====
 @main
 struct ClipDynamicWidgetBundle: WidgetBundle {
     var body: some Widget {

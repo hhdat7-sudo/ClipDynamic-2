@@ -9,13 +9,14 @@
 /* Begin PBXBuildFile section */
 		A100000000000000000000C0 /* ClipDynamicApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B0 /* ClipDynamicApp.swift */; };
 		A100000000000000000000C1 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B1 /* ContentView.swift */; };
-		A100000000000000000000C2 /* ClipboardManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B2 /* ClipboardManager.swift */; };
-		A100000000000000000000C3 /* ClipboardItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B3 /* ClipboardItem.swift */; };
+		A100000000000000000000C2 /* ClipStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B2 /* ClipStorage.swift */; };
+		A100000000000000000000C3 /* PasteboardWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B3 /* PasteboardWatcher.swift */; };
 		A100000000000000000000C4 /* ClipDynamicLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B6 /* ClipDynamicLiveActivity.swift */; };
 		A100000000000000000000C5 /* ClipDynamicLiveActivity.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B9 /* ClipDynamicLiveActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		A100000000000000000000C6 /* ClipDynamicAttributes.swift in Sources (Main) */ = {isa = PBXBuildFile; fileRef = A100000000000000000000BA /* ClipDynamicAttributes.swift */; };
+		A100000000000000000000C6 /* ClipDynamicAttributes.swift in Sources (App) */ = {isa = PBXBuildFile; fileRef = A100000000000000000000BA /* ClipDynamicAttributes.swift */; };
 		A100000000000000000000C7 /* ClipDynamicAttributes.swift in Sources (Ext) */ = {isa = PBXBuildFile; fileRef = A100000000000000000000BA /* ClipDynamicAttributes.swift */; };
 		A100000000000000000000C8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000BB /* Assets.xcassets */; };
+		A100000000000000000000C9 /* IslandManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B5 /* IslandManager.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -45,9 +46,10 @@
 /* Begin PBXFileReference section */
 		A100000000000000000000B0 /* ClipDynamicApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipDynamicApp.swift; sourceTree = "<group>"; };
 		A100000000000000000000B1 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		A100000000000000000000B2 /* ClipboardManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardManager.swift; sourceTree = "<group>"; };
-		A100000000000000000000B3 /* ClipboardItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardItem.swift; sourceTree = "<group>"; };
+		A100000000000000000000B2 /* ClipStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipStorage.swift; sourceTree = "<group>"; };
+		A100000000000000000000B3 /* PasteboardWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteboardWatcher.swift; sourceTree = "<group>"; };
 		A100000000000000000000B4 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A100000000000000000000B5 /* IslandManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IslandManager.swift; sourceTree = "<group>"; };
 		A100000000000000000000B6 /* ClipDynamicLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipDynamicLiveActivity.swift; sourceTree = "<group>"; };
 		A100000000000000000000B7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A100000000000000000000B8 /* ClipDynamic.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ClipDynamic.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -79,8 +81,9 @@
 			children = (
 				A100000000000000000000B0 /* ClipDynamicApp.swift */,
 				A100000000000000000000B1 /* ContentView.swift */,
-				A100000000000000000000B2 /* ClipboardManager.swift */,
-				A100000000000000000000B3 /* ClipboardItem.swift */,
+				A100000000000000000000B2 /* ClipStorage.swift */,
+				A100000000000000000000B3 /* PasteboardWatcher.swift */,
+				A100000000000000000000B5 /* IslandManager.swift */,
 				A100000000000000000000BA /* ClipDynamicAttributes.swift */,
 				A100000000000000000000BB /* Assets.xcassets */,
 				A100000000000000000000B4 /* Info.plist */,
@@ -208,9 +211,10 @@
 			files = (
 				A100000000000000000000C0 /* ClipDynamicApp.swift in Sources */,
 				A100000000000000000000C1 /* ContentView.swift in Sources */,
-				A100000000000000000000C2 /* ClipboardManager.swift in Sources */,
-				A100000000000000000000C3 /* ClipboardItem.swift in Sources */,
-				A100000000000000000000C6 /* ClipDynamicAttributes.swift in Sources (Main) */,
+				A100000000000000000000C2 /* ClipStorage.swift in Sources */,
+				A100000000000000000000C3 /* PasteboardWatcher.swift in Sources */,
+				A100000000000000000000C9 /* IslandManager.swift in Sources */,
+				A100000000000000000000C6 /* ClipDynamicAttributes.swift in Sources (App) */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -286,7 +290,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -343,7 +347,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
@@ -362,7 +366,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ClipDynamic/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -385,7 +389,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ClipDynamic/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -406,7 +410,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ClipDynamicLiveActivity/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -429,7 +433,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ClipDynamicLiveActivity/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

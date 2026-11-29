@@ -1,16 +1,19 @@
 // ClipDynamicApp.swift
-// ClipDynamic — App entry point
-// iOS 18.0
+// Entry point — bỏ SwiftData cho nhẹ và tránh migration lỗi.
 
 import SwiftUI
-import SwiftData
 
 @main
 struct ClipDynamicApp: App {
+
+    @StateObject private var store = ClipStorage.shared
+    @StateObject private var island = IslandManager.shared
+
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .environmentObject(store)
+                .environmentObject(island)
         }
-        .modelContainer(for: ClipboardItem.self)
     }
 }
