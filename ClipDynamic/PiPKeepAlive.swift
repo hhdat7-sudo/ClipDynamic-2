@@ -269,7 +269,7 @@ final class PiPKeepAlive: ObservableObject {
         let layer = AVSampleBufferDisplayLayer()
         layer.frame = hostView.bounds
         layer.videoGravity = .resizeAspect
-        layer.requiresFlushToResumeDecoding = false
+        // requiresFlushToResumeDecoding is get-only on AVSampleBufferDisplayLayer (iOS 18 SDK)
         hostView.layer.addSublayer(layer)
         renderLayer = layer
 

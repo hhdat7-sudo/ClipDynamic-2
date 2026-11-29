@@ -19,7 +19,7 @@ jobs:
 
       - name: Build (unsigned)
         run: |
-          set -o pipefail
+          set +e
           xcodebuild \
             -project ClipDynamic.xcodeproj \
             -scheme ClipDynamic \
@@ -30,7 +30,13 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tee build.log | tail -160
+            build > build.log 2>&1
+          STATUS=$?
+          echo "=== ERROR LINES ==="
+          grep -n "error:" build.log | head -40 || true
+          echo "=== LAST 40 LINES ==="
+          tail -40 build.log || true
+          exit $STATUS
 
       - name: Upload build log (nếu build lỗi)
         if: always()
