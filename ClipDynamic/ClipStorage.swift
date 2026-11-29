@@ -1,28 +1,22 @@
 // ClipStorage.swift
 // Lưu clipboard — JSON + file ảnh, KHÔNG dùng CoreData/SwiftData cho nhẹ.
+//
+// Bản 3 sửa mấy điểm so với bản 2:
+//  - Đọc được ảnh từ nhiều nguồn (pb.image có thể nil -> pb.images.first)
+//  - Copy lại nội dung cũ -> đưa lên đầu thay vì tạo mục trùng
+//  - Trả về kết quả rõ ràng để watcher biết có nên cập nhật mốc changeCount
 
 import Foundation
 import UIKit
 import Combine
 import CryptoKit
 
-struct ClipEntry: Codable, Identifiable, Hashable {
-    var id: String
-    var kind: String        // "text" | "image"
-    var text: String?
-    var fileName: String?   // ảnh: Documents/img/<fileName>
-    var sha: String
-    var createdAt: Date
-
-    var isImage: Bool { kind == "image" }
-
-    /// Chữ hiển thị ngắn gọn trên Dynamic Island
-    var preview: String {
-        if isImage { return "Ảnh" }
-        let t = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let one = t.replacingOccurrences(of: "\n", with: " ")
-        return one.count > 90 ? String(one.prefix(90)) + "…" : one
-    }
+/// Kết quả một lần đọc clipboard
+enum CaptureOutcome {
+    case added        // có nội dung mới -> đã lưu
+    case duplicate    // trùng cái vừa lưu
+    case empty        // clipboard trống thật
+    case unreadable   // có nội dung nhưng iOS chưa cho đọc (chưa bấm "Cho phép dán")
 }
 
 @MainActor
@@ -61,31 +55,54 @@ final class ClipStorage: ObservableObject {
 
     // MARK: - Đọc clipboard
 
-    /// Đọc clipboard hiện tại. Trả về true nếu CÓ item mới được thêm.
+    /// Đọc clipboard hiện tại.
+    /// `hasStrings` / `hasImages` KHÔNG làm iOS hiện bảng "Cho phép dán";
+    /// chỉ khi thật sự có nội dung mới thì mới đọc nội dung.
     @discardableResult
-    func captureFromPasteboard() -> Bool {
+    func captureFromPasteboard(force: Bool = false) -> CaptureOutcome {
         let pb = UIPasteboard.general
 
-        // hasStrings / hasImages KHÔNG làm iOS hiện bảng "Cho phép dán".
-        // Chỉ khi thật sự có nội dung mới thì mới đọc -> hạn chế làm phiền.
-        guard pb.hasStrings || pb.hasImages || pb.hasURLs else { return false }
+        guard pb.hasStrings || pb.hasImages || pb.hasURLs else { return .empty }
 
-        if pb.hasImages, let image = pb.image {
-            return insertImage(image)
+        // 1. Ảnh (copy từ Photos / Safari / Zalo...)
+        if pb.hasImages {
+            if let image = pb.image ?? pb.images?.first {
+                return insertImage(image) ? .added : .duplicate
+            }
         }
-        if pb.hasStrings, let s = pb.string, !s.isEmpty {
-            return insertText(s)
+
+        // 2. Chữ
+        if pb.hasStrings {
+            if let s = pb.string, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return insertText(s) ? .added : .duplicate
+            }
+            if let s = pb.strings?.first, !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return insertText(s) ? .added : .duplicate
+            }
         }
-        if pb.hasURLs, let u = pb.url?.absoluteString {
-            return insertText(u)
+
+        // 3. Link
+        if pb.hasURLs, let u = pb.url?.absoluteString, !u.isEmpty {
+            return insertText(u) ? .added : .duplicate
         }
-        return false
+
+        // Có nội dung nhưng chưa đọc ra được -> để watcher thử lại, KHÔNG đóng dấu mốc
+        return .unreadable
     }
 
     @discardableResult
     private func insertText(_ text: String) -> Bool {
         let sha = Self.sha256(Data(text.utf8))
-        if items.first?.sha == sha { return false }   // copy lại đúng cái vừa copy -> bỏ
+
+        // Đã có nội dung này rồi -> đưa lên đầu, không tạo mục trùng
+        if let idx = items.firstIndex(where: { $0.sha == sha }) {
+            guard idx != 0 else { return false }
+            var existing = items.remove(at: idx)
+            existing.createdAt = Date()
+            items.insert(existing, at: 0)
+            persist()
+            return true
+        }
 
         let entry = ClipEntry(
             id: UUID().uuidString,
@@ -106,7 +123,15 @@ final class ClipStorage: ObservableObject {
               let data = small.jpegData(compressionQuality: 0.72) else { return false }
 
         let sha = Self.sha256(data)
-        if items.first?.sha == sha { return false }
+
+        if let idx = items.firstIndex(where: { $0.sha == sha }) {
+            guard idx != 0 else { return false }
+            var existing = items.remove(at: idx)
+            existing.createdAt = Date()
+            items.insert(existing, at: 0)
+            persist()
+            return true
+        }
 
         let id = UUID().uuidString
         let name = "\(id).jpg"

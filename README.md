@@ -1,6 +1,24 @@
-# ClipDynamic — bảng tạm + Dynamic Island
+# ClipDynamic — bảng tạm + Dynamic Island (bản 1.2)
 
 App nhẹ (không thư viện ngoài, không CoreData), lưu mọi thứ bạn copy và hiện trên đảo động.
+
+---
+
+## 0. Bản 1.2 có gì mới
+
+**1. Nút "sao chép" ngay trên đảo động** — mỗi dòng trong đảo (màn hình khoá và bản mở rộng) có nút 📄 riêng. Bấm là nội dung đó vào thẳng clipboard, **không mở app**, bấm xong nút đổi thành dấu ✓ xanh.
+
+Cơ chế: nút dùng `Button(intent:)` + `CopyClipIntent` khai báo `LiveActivityIntent` — iOS chạy hành động này trong **process của app** (extension widget không được ghi vào clipboard), nên copy được mà không cần bật app lên.
+
+**2. Sửa lỗi "ấn sao chép mà không lưu được"** — đây là lỗi thật trong bản trước:
+
+| Lỗi bản cũ | Sửa ở bản này |
+|---|---|
+| `start()` gọi `syncChangeCount()` ngay khi app quay lại foreground → mốc `changeCount` bị ghi đè bằng giá trị hiện tại, nội dung vừa copy ở app khác **bị nuốt mất**, `pollNow()` sau đó thấy "không đổi" nên không lưu | Không bao giờ ghi đè mốc khi `start()`. Mốc lưu vào `UserDefaults` → tắt app mở lại vẫn biết cái nào mới |
+| Đọc clipboard thất bại (iOS chưa cho dán) vẫn đóng dấu mốc → mất luôn nội dung đó | Thêm kết quả `.unreadable`: thử lại 3 nhịp, chỉ bỏ qua khi quá 3 lần |
+| Copy lại nội dung cũ tạo mục trùng | Trùng `sha` → đưa mục đó lên đầu, không tạo rác |
+
+**3. Mục "Dán từ ứng dụng khác"** trong app: nút dán ngay + đèn báo đang theo dõi + hướng dẫn bật `Cài đặt → ClipDynamic → Dán từ ứng dụng khác → Cho phép` để iOS không hỏi lại.
 
 ---
 
@@ -21,8 +39,9 @@ Bản cũ có 4 lỗi logic, không phải lỗi build:
 Copy nội dung  →  ClipDynamic quét changeCount (0,4s/lần khi app mở)
               →  lưu vào bảng tạm (chữ + ảnh, không giới hạn số mục)
               →  Live Activity thu gọn hiện trên Dynamic Island kèm số mục
-Nhấn giữ đảo  →  mở rộng: 3 mục mới nhất + nút "Mở bảng tạm"
-Bấm nút       →  app mở bảng tạm dạng sheet ~1/4 màn hình, chạm 1 dòng là copy lại
+Nhấn giữ đảo  →  mở rộng: 3 mục mới nhất, mỗi mục có nút sao chép riêng
+Bấm nút 📄    →  copy luôn mục đó vào clipboard (không mở app), nút đổi thành ✓
+Bấm "Mở bảng tạm"  →  app mở sheet ~1/4 màn hình, chạm 1 dòng là copy lại
 ```
 
 - **Tự xoá**: 24 giờ / 7 ngày / Không xoá (mặc định 24h) — chọn trong app, xoá cả file ảnh đi kèm.
@@ -41,6 +60,8 @@ Muốn bấm 1 phát là mở app để quét ngay:
 
 **Cài đặt → Trợ năng → Chạm → Chạm mặt sau → Chạm 2 lần → ClipDynamic**
 (hoặc gán vào nút Tác vụ nếu máy có). Chạm mặt sau máy là app mở + quét + đảo hiện, mất chưa tới 1 giây.
+
+**Nút sao chép trên đảo** chạy được khi app còn trong bộ nhớ (kể cả đang ở nền). Nếu bạn **vuốt tắt app khỏi đa nhiệm** thì iOS chặn chạy nền → bấm nút có thể không ăn, mở app lên 1 lần là lại bình thường.
 
 Ngoài ra bật cái này để iOS **không hỏi "Cho phép dán?"** mỗi lần:
 

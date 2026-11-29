@@ -1,19 +1,23 @@
 // ClipDynamicLiveActivity.swift
 // Dynamic Island + màn hình khoá.
 //
-// @main BẮT BUỘC có — thiếu là build ra .appex nhưng hệ thống không load,
-// đảo động không bao giờ hiện dù code đúng.
+// Bản 3: mỗi dòng có NÚT SAO CHÉP riêng — bấm là copy luôn, không cần mở app.
+// Nút dùng Button(intent:) + CopyClipIntent (LiveActivityIntent) nên hành động
+// chạy trong process của app, ghi được vào clipboard.
+//
+// @main BẮT BUỘC có — thiếu là build ra .appex nhưng hệ thống không load.
 
 import ActivityKit
 import WidgetKit
 import SwiftUI
+import AppIntents
 
 struct ClipDynamicLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ClipDynamicAttributes.self) { context in
 
             // ===== Màn hình khoá / banner =====
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 8) {
                     Image(systemName: "doc.on.clipboard.fill")
                         .font(.footnote.weight(.bold))
@@ -26,8 +30,14 @@ struct ClipDynamicLiveActivityWidget: Widget {
                         .foregroundStyle(.secondary)
                 }
 
-                ForEach(context.state.rows.prefix(3)) { row in
-                    MiniRow(row: row)
+                if context.state.rows.isEmpty {
+                    Text("Chưa có gì — copy một đoạn là hiện ở đây")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(context.state.rows.prefix(3)) { row in
+                        CopyRow(row: row, copied: context.state.lastCopiedID == row.id)
+                    }
                 }
             }
             .padding(14)
@@ -62,7 +72,7 @@ struct ClipDynamicLiveActivityWidget: Widget {
                                 .foregroundStyle(.secondary)
                         } else {
                             ForEach(context.state.rows.prefix(3)) { row in
-                                MiniRow(row: row)
+                                CopyRow(row: row, copied: context.state.lastCopiedID == row.id)
                             }
                         }
 
@@ -97,9 +107,10 @@ struct ClipDynamicLiveActivityWidget: Widget {
     }
 }
 
-// Một dòng gọn bên trong đảo / màn hình khoá
-private struct MiniRow: View {
+// Một dòng + nút sao chép
+private struct CopyRow: View {
     let row: ClipRow
+    let copied: Bool
 
     var body: some View {
         HStack(spacing: 6) {
@@ -113,7 +124,16 @@ private struct MiniRow: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
 
-            Spacer(minLength: 0)
+            Spacer(minLength: 4)
+
+            Button(intent: CopyClipIntent(itemID: row.id)) {
+                Image(systemName: copied ? "checkmark.circle.fill" : "doc.on.doc")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(copied ? Color.green : Color.cyan)
+                    .frame(width: 22, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
     }
 }

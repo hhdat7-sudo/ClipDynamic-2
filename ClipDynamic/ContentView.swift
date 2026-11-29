@@ -10,6 +10,8 @@ struct ContentView: View {
     @EnvironmentObject private var island: IslandManager
     @Environment(\.scenePhase) private var scenePhase
 
+    @ObservedObject private var watcher = PasteboardWatcher.shared
+
     @AppStorage("retentionDays") private var retentionDays: Int = 1
 
     @State private var showSheet = false
@@ -20,6 +22,7 @@ struct ContentView: View {
         NavigationStack {
             List {
                 statusSection
+                pasteSection
                 retentionSection
                 listSection
             }
@@ -62,15 +65,17 @@ struct ContentView: View {
         }
         .onOpenURL { url in
             if url.host == "sheet" || url.absoluteString.contains("sheet") {
+                pasteNow()
                 showSheet = true
             }
         }
         .onAppear {
-            PasteboardWatcher.shared.onNewItem = {
+            PasteboardWatcher.shared.onNewItem = { _ in
                 island.sync(items: store.items)
                 say("Đã lưu vào bảng tạm")
             }
             PasteboardWatcher.shared.start()
+            island.sync(items: store.items)
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -103,7 +108,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(island.isLive ? "Đảo động đang bật" : "Đảo động chưa bật")
                         .font(.subheadline.weight(.semibold))
-                    Text(island.lastError ?? "Copy nội dung là đảo tự hiện dạng thu gọn.")
+                    Text(island.lastError ?? "Nhấn giữ đảo để xem 3 mục mới nhất + nút sao chép.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
@@ -112,8 +117,7 @@ struct ContentView: View {
                 Spacer(minLength: 0)
 
                 Button {
-                    PasteboardWatcher.shared.pollNow()
-                    island.sync(items: store.items)
+                    pasteNow()
                 } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.body.weight(.semibold))
@@ -121,6 +125,33 @@ struct ContentView: View {
                 .buttonStyle(.borderless)
             }
             .padding(.vertical, 2)
+        }
+    }
+
+    private var pasteSection: some View {
+        Section {
+            Button {
+                pasteNow()
+            } label: {
+                Label("Dán nội dung vừa copy", systemImage: "doc.on.clipboard")
+                    .font(.subheadline.weight(.semibold))
+            }
+
+            HStack(spacing: 8) {
+                Image(systemName: watcher.isRunning ? "dot.radiowaves.left.and.right" : "pause.circle")
+                    .font(.caption)
+                    .foregroundStyle(watcher.isRunning ? .green : .secondary)
+                Text(watcher.isRunning
+                     ? "Đang theo dõi bộ nhớ tạm (app đang mở)"
+                     : "Tạm dừng theo dõi khi app ở nền")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Dán từ ứng dụng khác")
+        } footer: {
+            Text("Copy ở app khác rồi quay lại đây là tự lưu. Nếu iOS hỏi “Cho phép dán?” thì chọn Cho phép — đổi lại ở Cài đặt › ClipDynamic › Dán từ ứng dụng khác.")
+                .font(.caption2)
         }
     }
 
@@ -148,12 +179,15 @@ struct ContentView: View {
                 .padding(.vertical, 8)
             } else {
                 ForEach(store.items) { item in
-                    ClipRowView(entry: item)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            store.copyToPasteboard(item)
-                            say("Đã copy lại")
-                        }
+                    ClipRowView(entry: item) {
+                        store.copyToPasteboard(item)
+                        say("Đã copy lại")
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        store.copyToPasteboard(item)
+                        say("Đã copy lại")
+                    }
                 }
                 .onDelete { offsets in
                     offsets.map { store.items[$0] }.forEach { store.delete($0) }
@@ -177,6 +211,20 @@ struct ContentView: View {
         }
     }
 
+    // MARK: - Actions
+
+    private func pasteNow() {
+        let before = store.items.count
+        PasteboardWatcher.shared.pollNow(force: true)
+        island.sync(items: store.items)
+
+        if store.items.count > before {
+            say("Đã lưu nội dung vừa copy")
+        } else {
+            say("Bộ nhớ tạm không có gì mới")
+        }
+    }
+
     // MARK: - Toast
 
     private func say(_ text: String) {
@@ -194,6 +242,7 @@ struct ContentView: View {
 
 struct ClipRowView: View {
     let entry: ClipEntry
+    var onCopy: () -> Void = {}
 
     var body: some View {
         HStack(spacing: 12) {
@@ -219,6 +268,15 @@ struct ClipRowView: View {
             }
 
             Spacer(minLength: 0)
+
+            Button(action: onCopy) {
+                Image(systemName: "doc.on.doc")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.teal)
+                    .frame(width: 30, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
         }
         .padding(.vertical, 2)
     }
@@ -242,12 +300,15 @@ struct ClipListSheet: View {
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(store.items) { item in
-                        ClipRowView(entry: item)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                store.copyToPasteboard(item)
-                                onCopied("Đã copy lại")
-                            }
+                        ClipRowView(entry: item) {
+                            store.copyToPasteboard(item)
+                            onCopied("Đã copy lại")
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            store.copyToPasteboard(item)
+                            onCopied("Đã copy lại")
+                        }
                     }
                     .onDelete { offsets in
                         offsets.map { store.items[$0] }.forEach { store.delete($0) }

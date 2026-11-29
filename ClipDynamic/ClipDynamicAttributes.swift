@@ -21,7 +21,29 @@ struct ClipRow: Codable, Hashable, Sendable, Identifiable {
 struct ClipDynamicAttributes: ActivityAttributes, Sendable {
 
     struct ContentState: Codable, Hashable, Sendable {
-        var rows: [ClipRow]     // tối đa 4 cái mới nhất
-        var total: Int          // tổng số item đang lưu
+        var rows: [ClipRow] = []      // tối đa 3 cái mới nhất
+        var total: Int = 0            // tổng số item đang lưu
+        var lastCopiedID: String? = nil   // row vừa được sao chép từ đảo (để hiện ✓)
+    }
+}
+
+/// Một mục trong bảng tạm.
+/// Đặt ở file shared để cả extension cũng đọc được clips.json khi cần.
+struct ClipEntry: Codable, Identifiable, Hashable, Sendable {
+    var id: String
+    var kind: String        // "text" | "image"
+    var text: String?
+    var fileName: String?   // ảnh: Documents/img/<fileName>
+    var sha: String
+    var createdAt: Date
+
+    var isImage: Bool { kind == "image" }
+
+    /// Chữ hiển thị ngắn gọn trên Dynamic Island
+    var preview: String {
+        if isImage { return "Ảnh" }
+        let t = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let one = t.replacingOccurrences(of: "\n", with: " ")
+        return one.count > 64 ? String(one.prefix(64)) + "…" : one
     }
 }

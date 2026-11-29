@@ -1,10 +1,10 @@
 // IslandManager.swift
 // Quản lý Live Activity (Dynamic Island).
 //
-// Sửa so với bản cũ:
-//  - Tự tạo lại activity khi activity cũ đã kết thúc (bản cũ giữ activity == nil mãi -> chết)
-//  - Không update liên tục nếu state không đổi (đỡ hao pin)
-//  - Báo lỗi ra UI thay vì im lặng
+// Sửa so với bản 2:
+//  - Nhận lại activity đang chạy sau khi app bị kill (bản 2 tạo mới -> đảo bị nhân đôi)
+//  - Tự tạo lại activity khi activity cũ đã kết thúc (Live Activity tự hết hạn sau ~8h)
+//  - Không update nếu state không đổi (đỡ hao pin)
 
 import Foundation
 import ActivityKit
@@ -25,6 +25,15 @@ final class IslandManager: ObservableObject {
         ActivityAuthorizationInfo().areActivitiesEnabled
     }
 
+    private init() {
+        // Bắt lại activity còn sống (app vừa bị kill rồi mở lại)
+        if let running = Activity<ClipDynamicAttributes>.activities.first {
+            activity = running
+            lastState = running.content.state
+            isLive = running.activityState == .active
+        }
+    }
+
     // MARK: - Sync
 
     /// Gọi mỗi khi dữ liệu clipboard thay đổi
@@ -34,18 +43,20 @@ final class IslandManager: ObservableObject {
             return
         }
 
-        let rows = items.prefix(4).map {
+        let rows = items.prefix(3).map {
             ClipRow(id: $0.id, kind: $0.kind, preview: $0.preview)
         }
         let state = ClipDynamicAttributes.ContentState(rows: Array(rows), total: items.count)
 
         if let live = activity, live.activityState == .active {
-            guard state != lastState else { return }
-            lastState = state
-            Task {
-                await live.update(.init(state: state, staleDate: nil))
+            guard state != lastState else {
+                isLive = true
+                return
             }
+            lastState = state
+            Task { await live.update(.init(state: state, staleDate: nil)) }
             isLive = true
+            lastError = nil
             return
         }
 

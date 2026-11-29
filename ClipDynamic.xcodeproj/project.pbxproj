@@ -17,6 +17,8 @@
 		A100000000000000000000C7 /* ClipDynamicAttributes.swift in Sources (Ext) */ = {isa = PBXBuildFile; fileRef = A100000000000000000000BA /* ClipDynamicAttributes.swift */; };
 		A100000000000000000000C8 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000BB /* Assets.xcassets */; };
 		A100000000000000000000C9 /* IslandManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B5 /* IslandManager.swift */; };
+		A100000000000000000000CA /* ClipActionIntents.swift in Sources (App) */ = {isa = PBXBuildFile; fileRef = A100000000000000000000BC /* ClipActionIntents.swift */; };
+		A100000000000000000000CB /* ClipActionIntents.swift in Sources (Ext) */ = {isa = PBXBuildFile; fileRef = A100000000000000000000BC /* ClipActionIntents.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -56,6 +58,7 @@
 		A100000000000000000000B9 /* ClipDynamicLiveActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ClipDynamicLiveActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A100000000000000000000BA /* ClipDynamicAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipDynamicAttributes.swift; sourceTree = "<group>"; };
 		A100000000000000000000BB /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A100000000000000000000BC /* ClipActionIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipActionIntents.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -85,6 +88,7 @@
 				A100000000000000000000B3 /* PasteboardWatcher.swift */,
 				A100000000000000000000B5 /* IslandManager.swift */,
 				A100000000000000000000BA /* ClipDynamicAttributes.swift */,
+				A100000000000000000000BC /* ClipActionIntents.swift */,
 				A100000000000000000000BB /* Assets.xcassets */,
 				A100000000000000000000B4 /* Info.plist */,
 			);
@@ -215,6 +219,7 @@
 				A100000000000000000000C3 /* PasteboardWatcher.swift in Sources */,
 				A100000000000000000000C9 /* IslandManager.swift in Sources */,
 				A100000000000000000000C6 /* ClipDynamicAttributes.swift in Sources (App) */,
+				A100000000000000000000CA /* ClipActionIntents.swift in Sources (App) */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -224,6 +229,7 @@
 			files = (
 				A100000000000000000000C4 /* ClipDynamicLiveActivity.swift in Sources */,
 				A100000000000000000000C7 /* ClipDynamicAttributes.swift in Sources (Ext) */,
+				A100000000000000000000CB /* ClipActionIntents.swift in Sources (Ext) */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -362,7 +368,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ClipDynamic/Info.plist;
@@ -371,7 +377,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.clipdynamic.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -385,7 +391,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ClipDynamic/Info.plist;
@@ -394,7 +400,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.clipdynamic.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -407,7 +413,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ClipDynamicLiveActivity/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -416,7 +422,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.clipdynamic.app.liveactivity;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -430,7 +436,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 3;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ClipDynamicLiveActivity/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -439,7 +445,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.clipdynamic.app.liveactivity;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
