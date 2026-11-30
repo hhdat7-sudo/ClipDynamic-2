@@ -76,6 +76,13 @@ final class Notifier: ObservableObject {
         UIApplication.shared.open(url)
     }
 
+    /// Dọn thông báo của app (dùng khi tắt công tắc tổng).
+    func clearPendingNotifications() {
+        let center = UNUserNotificationCenter.current()
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+    }
+
     // MARK: - Sự kiện
 
     /// Vừa lưu được 1 mục mới
@@ -211,6 +218,14 @@ final class ClipCoordinator {
     private var started = false
     private var copyObserver: NSObjectProtocol?
 
+    /// Công tắc tổng — false là dừng hết (đảo động, PiP, theo dõi bộ nhớ tạm).
+    private(set) var isEnabled: Bool =
+        UserDefaults.standard.object(forKey: "masterEnabled") as? Bool ?? true
+
+    private var pipPref: Bool {
+        UserDefaults.standard.object(forKey: "pipKeepAlive") as? Bool ?? true
+    }
+
     private init() {}
 
     func start() {
@@ -223,7 +238,7 @@ final class ClipCoordinator {
 
         // iOS chặn đọc ở nền -> vẫn phải báo ngay cho người dùng biết
         PasteboardWatcher.shared.onUnreadable = { [weak self] _ in
-            guard let self else { return }
+            guard let self, self.isEnabled else { return }
             Notifier.shared.detectedButBlocked()
             self.refreshIsland()
         }
@@ -239,12 +254,45 @@ final class ClipCoordinator {
             }
         }
 
-        Notifier.shared.requestPermission()
-        PasteboardWatcher.shared.start()
+        if isEnabled {
+            resume()
+        } else {
+            suspend()
+            Notifier.shared.refreshAuthorization()
+        }
+    }
 
+    // MARK: - Công tắc tổng
+
+    /// Tắt: dừng theo dõi + PiP + kết thúc đảo động. Bật: chạy lại như cũ.
+    func setEnabled(_ on: Bool) {
+        UserDefaults.standard.set(on, forKey: "masterEnabled")
+        isEnabled = on
+        if on {
+            resume()
+        } else {
+            suspend()
+        }
+    }
+
+    private func resume() {
+        Notifier.shared.requestPermission()
+        IslandManager.shared.setEnabled(true)
+        PasteboardWatcher.shared.start()
+        if pipPref {
+            PiPKeepAlive.shared.start()
+        }
         let items = ClipStorage.shared.items
         IslandManager.shared.sync(items: items)
         PiPKeepAlive.shared.present(items: items, justSaved: nil)
+        PasteboardWatcher.shared.capturePendingNow()
+    }
+
+    private func suspend() {
+        PasteboardWatcher.shared.stop()
+        PiPKeepAlive.shared.stop()
+        IslandManager.shared.setEnabled(false)
+        Notifier.shared.clearPendingNotifications()
     }
 
     /// App quay lại màn hình chính
@@ -253,7 +301,9 @@ final class ClipCoordinator {
 
         Notifier.shared.refreshAuthorization()
 
-        if UserDefaults.standard.object(forKey: "pipKeepAlive") as? Bool ?? true {
+        guard isEnabled else { return }
+
+        if pipPref {
             PiPKeepAlive.shared.start()
         }
 
@@ -271,7 +321,9 @@ final class ClipCoordinator {
     func appBecameBackground(retentionDays: Int) {
         ClipStorage.shared.purgeExpired(retentionDays: retentionDays)
 
-        if UserDefaults.standard.object(forKey: "pipKeepAlive") as? Bool ?? true {
+        guard isEnabled else { return }
+
+        if pipPref {
             // Giữ app sống: PiP + phiên âm thanh nền
             PiPKeepAlive.shared.start()
         }
@@ -284,6 +336,8 @@ final class ClipCoordinator {
     // MARK: - Sự kiện
 
     private func didCaptureNewItem(count: Int, entry: ClipEntry?) {
+        guard isEnabled else { return }
+
         // 1. Dynamic Island
         refreshIsland()
 

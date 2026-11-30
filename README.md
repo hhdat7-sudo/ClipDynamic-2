@@ -1,10 +1,40 @@
-# ClipDynamic — bảng tạm + Dynamic Island (bản 1.8)
+# ClipDynamic — bảng tạm + Dynamic Island (bản 1.9)
 
 App nhẹ (không thư viện ngoài, không CoreData), lưu mọi thứ bạn copy và hiện trên đảo động.
 
 ---
 
-## 0. Bản 1.8 — copy là báo ngay, và không im lặng bỏ qua nữa
+## 0. Bản 1.9 — nút sao chép trên đảo chạy thật + công tắc bật/tắt toàn bộ
+
+**Triệu chứng bạn gặp:** bấm nút sao chép trên Đảo động thì **không có gì được copy**.
+
+**Nguyên nhân thật:** nút đó dùng `Button(intent:)` + `LiveActivityIntent`. Intent này
+có thể bị iOS chạy trong **process của widget extension** — ở đó:
+- không thấy `clips.json` của app (extension có thư mục riêng) → `entry(id:)` trả `nil`;
+- extension **không ghi được** vào `UIPasteboard`.
+
+Hàm cũ gặp `nil` thì `return false` luôn, không báo gì → đúng kiểu "im ru, không copy gì cả".
+
+**Bản 1.9 sửa:**
+
+- **Nút sao chép đổi sang `Link`** mở app bằng `clipdynamic://copy?id=<id>&p=<preview>`.
+  Việc copy chạy trong **process của app** nên chắc chắn ghi được vào bộ nhớ tạm.
+  Bấm là app mở, copy ngay, hiện banner "Đã sao chép" và dấu ✓ trên đảo.
+  Xong bạn chuyển lại app trước để dán (nút chuyển app của iOS).
+- **Có đường dự phòng khi dữ liệu cũ**: id trên đảo có thể cũ hơn `clips.json`, nên app tìm
+  thêm theo phần xem trước (`p=`). Không tìm thấy thì báo rõ "Mục này không còn trong bảng tạm"
+  thay vì im lặng.
+- **Công tắc tổng "ClipDynamic đang bật"** ở đầu màn hình chính:
+  - **Tắt** → dừng quét bộ nhớ tạm, tắt PiP + âm thanh nền, **kết thúc Đảo động**, dọn thông báo.
+  - **Bật** → mọi thứ chạy lại như cũ (quét, PiP, đảo động, thông báo).
+  - Trạng thái được nhớ qua các lần mở app; các mục còn lại bị làm mờ khi đang tắt.
+  - Vẫn xem và copy lại các mục cũ trong danh sách khi app đang tắt.
+- **Copy trong app giờ báo đúng**: mục ảnh bị mất file → báo "Không đọc được mục này"
+  thay vì lặng lẽ không làm gì.
+
+---
+
+## 0a. Bản 1.8 — copy là báo ngay, và không im lặng bỏ qua nữa
 
 **Triệu chứng bạn gặp:** copy xong không thấy thông báo nào, và nội dung không được lưu khi app ở nền.
 
@@ -44,14 +74,14 @@ Từ lần sau app tự lưu, không hỏi lại.
 
 ---
 
-## 0a. Bản 1.7 — sửa lỗi biên dịch `requiresFlushToResumeDecoding`
+## 0b. Bản 1.7 — sửa lỗi biên dịch `requiresFlushToResumeDecoding`
 
 `requiresFlushToResumeDecoding` là thuộc tính **chỉ đọc** trên iOS 18 SDK; bản 1.6 gán giá trị cho nó
 nên build fail (exit 65). Bản 1.7 bỏ dòng gán đó. Workflow cũng in sẵn các dòng `error:` ở đầu log.
 
 ---
 
-## 0b. Bản 1.6 — sửa lỗi biên dịch + 2 lỗi hành vi
+## 0c. Bản 1.6 — sửa lỗi biên dịch + 2 lỗi hành vi
 
 **1. Sửa lỗi build (exit code 65)**
 - Lớp `PiPKeepAlive` bản 1.5 dùng `nonisolated override init()` trên một lớp kế thừa `NSObject` lại vừa `@MainActor` — Swift 6 compiler báo lỗi *actor isolation* ở phần này.
@@ -70,7 +100,7 @@ nên build fail (exit 65). Bản 1.7 bỏ dòng gán đó. Workflow cũng in s�
 
 ---
 
-## 0c. Bản 1.5 — PiP hiện nội dung, chạy song song Đảo động, có thông báo
+## 0d. Bản 1.5 — PiP hiện nội dung, chạy song song Đảo động, có thông báo
 
 **1. Khung PiP không còn đen thui — nó hiện luôn nội dung vừa copy**
 - Cửa sổ PiP giờ vẽ nội dung thật (khung 512×512): tên app, 3 mục mới nhất trong bảng tạm, dòng "Copied…".
@@ -98,7 +128,7 @@ nên build fail (exit 65). Bản 1.7 bỏ dòng gán đó. Workflow cũng in s�
 
 ---
 
-## 0d. Bản 1.3 — chạy nền bằng PiP
+## 0e. Bản 1.3 — chạy nền bằng PiP
 
 **Vấn đề:** trước đây app bị iOS treo vài giây sau khi bạn vuốt ra (về Home hoặc sang app khác). App treo → vòng quét clipboard dừng → copy ở app khác không được lưu.
 
@@ -118,7 +148,7 @@ Kèm theo:
 
 ---
 
-## 0c. Bản 1.2 có gì mới
+## 0f. Bản 1.2 có gì mới
 
 **1. Nút "sao chép" ngay trên đảo động** — mỗi dòng trong đảo (màn hình khoá và bản mở rộng) có nút 📄 riêng. Bấm là nội dung đó vào thẳng clipboard, **không mở app**, bấm xong nút đổi thành dấu ✓ xanh.
 
@@ -154,7 +184,7 @@ Copy nội dung  →  ClipDynamic quét changeCount (0,4s/lần khi app mở)
               →  lưu vào bảng tạm (chữ + ảnh, không giới hạn số mục)
               →  Live Activity thu gọn hiện trên Dynamic Island kèm số mục
 Nhấn giữ đảo  →  mở rộng: 3 mục mới nhất, mỗi mục có nút sao chép riêng
-Bấm nút 📄    →  copy luôn mục đó vào clipboard (không mở app), nút đổi thành ✓
+Bấm nút 📄    →  app mở + copy ngay mục đó, nút đổi thành ✓ (rồi chuyển lại app trước để dán)
 Bấm "Mở bảng tạm"  →  app mở sheet ~1/4 màn hình, chạm 1 dòng là copy lại
 ```
 
@@ -176,7 +206,7 @@ Muốn bấm 1 phát là mở app để quét ngay:
 **Cài đặt → Trợ năng → Chạm → Chạm mặt sau → Chạm 2 lần → ClipDynamic**
 (hoặc gán vào nút Tác vụ nếu máy có). Chạm mặt sau máy là app mở + quét + đảo hiện, mất chưa tới 1 giây.
 
-**Nút sao chép trên đảo** chạy được khi app còn trong bộ nhớ (kể cả đang ở nền). Nếu bạn **vuốt tắt app khỏi đa nhiệm** thì iOS chặn chạy nền → bấm nút có thể không ăn, mở app lên 1 lần là lại bình thường.
+**Nút sao chép trên đảo** (bản 1.9) luôn copy được: bấm là app mở ra và copy trong chính app. Bạn chỉ cần chuyển lại app trước để dán.
 
 Ngoài ra bật cái này để iOS **không hỏi "Cho phép dán?"** mỗi lần:
 

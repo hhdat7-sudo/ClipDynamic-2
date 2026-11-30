@@ -1,12 +1,13 @@
 // ClipDynamicLiveActivity.swift
 // Dynamic Island + màn hình khoá.
 //
-// Bản 3: mỗi dòng có NÚT SAO CHÉP riêng — bấm là copy luôn, không cần mở app.
-// Nút dùng Button(intent:) + CopyClipIntent (LiveActivityIntent) nên hành động
-// chạy trong process của app, ghi được vào clipboard.
+// Bản 9: mỗi dòng có NÚT SAO CHÉP riêng — bấm là copy.
+// Nút dùng Link(clipdynamic://copy?id=…) để app tự copy trong process của app.
+// (Button(intent:) của bản 3–8 bị chạy nhầm ở process extension -> không copy được.)
 //
 // @main BẮT BUỘC có — thiếu là build ra .appex nhưng hệ thống không load.
 
+import Foundation
 import ActivityKit
 import WidgetKit
 import SwiftUI
@@ -108,9 +109,28 @@ struct ClipDynamicLiveActivityWidget: Widget {
 }
 
 // Một dòng + nút sao chép
+//
+// BẢN 9: nút sao chép dùng Link (mở app qua clipdynamic://copy?id=…&p=…)
+// thay cho Button(intent:).
+//
+// Vì sao: Button(intent:) trong Live Activity có thể bị chạy ở process của
+// widget extension — ở đó KHÔNG thấy clips.json của app và KHÔNG ghi được vào
+// UIPasteboard. Kết quả: bấm không copy được gì, cũng không báo lỗi.
+// Link thì luôn mở app thật -> việc copy chạy trong process của app -> chắc chắn.
 private struct CopyRow: View {
     let row: ClipRow
     let copied: Bool
+
+    private var copyURL: URL? {
+        var c = URLComponents()
+        c.scheme = "clipdynamic"
+        c.host = "copy"
+        c.queryItems = [
+            URLQueryItem(name: "id", value: row.id),
+            URLQueryItem(name: "p", value: row.preview)
+        ]
+        return c.url
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -126,14 +146,15 @@ private struct CopyRow: View {
 
             Spacer(minLength: 4)
 
-            Button(intent: CopyClipIntent(itemID: row.id)) {
-                Image(systemName: copied ? "checkmark.circle.fill" : "doc.on.doc")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(copied ? Color.green : Color.cyan)
-                    .frame(width: 22, height: 18)
-                    .contentShape(Rectangle())
+            if let url = copyURL {
+                Link(destination: url) {
+                    Image(systemName: copied ? "checkmark.circle.fill" : "doc.on.doc")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(copied ? Color.green : Color.cyan)
+                        .frame(width: 34, height: 24)
+                        .contentShape(Rectangle())
+                }
             }
-            .buttonStyle(.plain)
         }
     }
 }

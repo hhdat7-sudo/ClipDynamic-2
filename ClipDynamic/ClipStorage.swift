@@ -191,16 +191,26 @@ final class ClipStorage: ObservableObject {
 
     // MARK: - Copy ngược lại vào clipboard
 
-    func copyToPasteboard(_ entry: ClipEntry) {
+    /// Trả về false nếu mục hỏng (ảnh mất file / không có nội dung).
+    @discardableResult
+    func copyToPasteboard(_ entry: ClipEntry) -> Bool {
+        var ok = false
+
         if entry.isImage,
            let name = entry.fileName,
            let img = UIImage(contentsOfFile: imgDir.appendingPathComponent(name).path) {
             UIPasteboard.general.image = img
-        } else if let t = entry.text {
+            ok = true
+        } else if let t = entry.text, !t.isEmpty {
             UIPasteboard.general.string = t
+            ok = true
         }
+
         // Bỏ qua thay đổi do chính app gây ra
-        PasteboardWatcher.shared.syncChangeCount()
+        if ok {
+            PasteboardWatcher.shared.syncChangeCount()
+        }
+        return ok
     }
 
     func image(for entry: ClipEntry) -> UIImage? {

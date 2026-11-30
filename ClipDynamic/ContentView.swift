@@ -17,15 +17,23 @@ struct ContentView: View {
     @AppStorage("retentionDays") private var retentionDays: Int = 1
     @AppStorage("pipKeepAlive") private var keepAliveEnabled: Bool = true
 
+    /// Công tắc tổng: tắt là đảo động + PiP + theo dõi bộ nhớ tạm dừng hết.
+    @AppStorage("masterEnabled") private var masterEnabled: Bool = true
+
     @State private var showSheet = false
 
     var body: some View {
         NavigationStack {
             List {
+                masterSection
                 statusSection
+                    .disabled(!masterEnabled)
                 permissionSection
+                    .disabled(!masterEnabled)
                 pasteSection
+                    .disabled(!masterEnabled)
                 backgroundSection
+                    .disabled(!masterEnabled)
                 retentionSection
                 listSection
             }
@@ -56,6 +64,11 @@ struct ContentView: View {
             .environmentObject(island)
         }
         .onOpenURL { url in
+            if url.host == "copy" {
+                // Bấm nút sao chép trên đảo động / màn hình khoá
+                copyFromURL(url)
+                return
+            }
             if url.host == "capture" {
                 // Bấm vào thông báo "Có nội dung mới" -> đọc và lưu ngay
                 PasteboardWatcher.shared.capturePendingNow()
@@ -71,9 +84,19 @@ struct ContentView: View {
             // Coordinator nối clipboard -> Dynamic Island -> cửa sổ PiP -> thông báo
             ClipCoordinator.shared.start()
             Notifier.shared.refreshAuthorization()
-            island.sync(items: store.items)
+
+            if masterEnabled {
+                island.setEnabled(true)
+                island.sync(items: store.items)
+            } else {
+                ClipCoordinator.shared.setEnabled(false)
+            }
+        }
+        .onChange(of: masterEnabled) { _, on in
+            ClipCoordinator.shared.setEnabled(on)
         }
         .onChange(of: keepAliveEnabled) { _, on in
+            guard masterEnabled else { return }
             if on {
                 keepAlive.start()
                 PasteboardWatcher.shared.start()
@@ -99,6 +122,27 @@ struct ContentView: View {
     }
 
     // MARK: - Sections
+
+    private var masterSection: some View {
+        Section {
+            Toggle(isOn: $masterEnabled) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(masterEnabled ? "ClipDynamic đang bật" : "ClipDynamic đã tắt")
+                        .font(.subheadline.weight(.semibold))
+                    Text(masterEnabled
+                         ? "Đảo động, PiP và theo dõi bộ nhớ tạm cùng chạy."
+                         : "Đã dừng hết: không theo dõi, không PiP, đảo động tắt.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                }
+            }
+            .tint(.green)
+        } footer: {
+            Text("Tắt công tắc này là mọi thứ dừng lại, kể cả đảo động. Bật lại là chạy y như cũ.")
+                .font(.caption2)
+        }
+    }
 
     private var statusSection: some View {
         Section {
@@ -300,13 +344,11 @@ struct ContentView: View {
             } else {
                 ForEach(store.items) { item in
                     ClipRowView(entry: item) {
-                        store.copyToPasteboard(item)
-                        say("Đã copy lại")
+                        say(store.copyToPasteboard(item) ? "Đã copy lại" : "Mục này không còn đọc được")
                     }
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        store.copyToPasteboard(item)
-                        say("Đã copy lại")
+                        say(store.copyToPasteboard(item) ? "Đã copy lại" : "Mục này không còn đọc được")
                     }
                 }
                 .onDelete { offsets in
@@ -332,6 +374,37 @@ struct ContentView: View {
     }
 
     // MARK: - Actions
+
+    /// Nút sao chép trên đảo động mở app bằng clipdynamic://copy?id=…&p=…
+    /// Copy chạy trong process của app nên chắc chắn ghi được vào bộ nhớ tạm.
+    private func copyFromURL(_ url: URL) {
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let id = query.first(where: { $0.name == "id" })?.value
+        let preview = query.first(where: { $0.name == "p" })?.value
+
+        var entry: ClipEntry?
+        if let id, !id.isEmpty {
+            entry = store.items.first { $0.id == id }
+        }
+        // State trên đảo có thể cũ hơn clips.json -> tìm theo phần xem trước
+        if entry == nil, let preview, !preview.isEmpty {
+            entry = store.items.first { $0.preview == preview }
+        }
+
+        guard let entry else {
+            say("Mục này không còn trong bảng tạm — mở danh sách để chọn mục khác")
+            island.sync(items: store.items)
+            return
+        }
+
+        if store.copyToPasteboard(entry) {
+            island.markCopied(entry.id)
+            keepAlive.flashCopied(preview: entry.isImage ? "Ảnh" : entry.preview)
+            Notifier.shared.copied(detail: entry.isImage ? "Ảnh" : entry.preview)
+        } else {
+            say("Không đọc được mục này (file ảnh có thể đã bị xoá)")
+        }
+    }
 
     private func pasteNow() {
         let before = store.items.count
@@ -417,13 +490,11 @@ struct ClipListSheet: View {
                 } else {
                     ForEach(store.items) { item in
                         ClipRowView(entry: item) {
-                            store.copyToPasteboard(item)
-                            onCopied("Đã copy lại")
+                            onCopied(store.copyToPasteboard(item) ? "Đã copy lại" : "Mục này không còn đọc được")
                         }
                         .contentShape(Rectangle())
                         .onTapGesture {
-                            store.copyToPasteboard(item)
-                            onCopied("Đã copy lại")
+                            onCopied(store.copyToPasteboard(item) ? "Đã copy lại" : "Mục này không còn đọc được")
                         }
                     }
                     .onDelete { offsets in
