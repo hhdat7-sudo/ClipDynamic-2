@@ -135,8 +135,8 @@ final class AudioKeepAlive: ObservableObject {
             object: session,
             queue: .main
         ) { [weak self] note in
-            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt ?? 0
-            let type = AVAudioSessionInterruptionType(rawValue: raw)
+            let raw = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue ?? 0
+            let type = AVAudioSession.InterruptionType(rawValue: raw)
             Task { @MainActor in
                 guard let self, self.isRunning else { return }
                 switch type {
