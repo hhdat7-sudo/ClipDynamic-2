@@ -1,4 +1,55 @@
-# ClipDynamic — bảng tạm + Dynamic Island (bản 1.10)
+## 0. Bản 1.11 — bỏ PiP, ảnh thu nhỏ xem to, chọn mọi ứng dụng
+
+**Năm thay đổi bạn yêu cầu:**
+
+1. **Bỏ hẳn PiP.** Xoá toàn bộ phần Picture-in-Picture (file `PiPKeepAlive.swift` → thay bằng
+   `AudioKeepAlive.swift`). Giữ app sống ở nền bây giờ chỉ bằng **một phiên âm thanh im lặng**
+   (file WAV toàn số 0, lặp vô hạn, âm lượng rất nhỏ, có `mixWithOthers` nên không tắt nhạc của bạn).
+   Không còn khung nổi nào trên màn hình, không có nút PiP, không có cửa sổ 16×16.
+   Watchdog 6 giây tự bật lại nếu iOS ngắt audio (cuộc gọi, rút tai nghe, reset media).
+   *Nếu thấy hao pin thì gạt tắt "Giữ chạy nền bằng âm thanh" trong Cài đặt — đổi lại app có thể
+   bị iOS tạm dừng khi ở nền, đúng như bạn nói "hao pin thì thôi".*
+2. **Ô lối tắt chọn được mọi ứng dụng.** Bảng chọn mới: **124 ứng dụng** chia 7 nhóm
+   (Việt Nam, Ngân hàng, Mạng xã hội, Tiện ích, Giải trí, Công việc, Đời sống), có **ô tìm kiếm**,
+   tab **"Trên máy"** (chỉ hiện app đã cài — dò qua 50 scheme khai báo trong `LSApplicationQueriesSchemes`),
+   vẫn giữ **tự nhập URL scheme** và **gán theo tên Phím tắt** cho app lạ.
+   *Giới hạn thật của iOS:* app không được đọc danh sách app đã cài, và `canOpenURL` chỉ hỏi được
+   tối đa 50 scheme đã khai báo. Vì vậy tab "Trên máy" dò được ~50 app phổ biến; app khác cứ chọn
+   ở tab "Tất cả" (hoặc nhập scheme) — bấm vẫn mở bình thường, chỉ là không dò trước được.
+3. **Ảnh trong bảng tạm hiện ảnh thu nhỏ thật** (42×42, bo góc, có dấu ⤢ ở góc) để nhìn là biết
+   ảnh gì. Ảnh cũ bị mất file thì hiện ô `photo` thay vì dòng trống.
+4. **Chạm vào ảnh thu nhỏ → mở to đúng tỉ lệ gốc**, nền đen, có **nút ✕ (đóng)** góc trên trái và
+   **nút ⧉ (sao chép)** góc trên phải. **Chạm ra ngoài vùng ảnh là quay lại bảng tạm** — không cần
+   bấm ✕ (khung ảnh được tính đúng vùng ảnh sau khi co tỉ lệ, nên phần viền đen vẫn nhận cú chạm).
+   Nút copy trong khung to cũng hiện dòng "Sao chép thành công".
+5. **Thông báo trạng thái bật/tắt app chuyển xuống ĐÁY màn hình** (banner trượt lên từ dưới).
+   Mỗi lần chạm một dòng trong bảng tạm để sao chép: **cả dòng loé xanh ~0,9 giây** + **rung nhẹ**
+   + banner trong app **"Sao chép thành công"** + nội dung vừa copy.
+   *Ngoại lệ đúng như bạn dặn:* chạm vào **icon ảnh** thì chỉ mở ảnh to, **không** loé xanh, **không**
+   báo "Sao chép thành công" — vì đó là xem ảnh, chưa phải sao chép.
+
+**File thay đổi trong bản này**
+
+| File | Việc |
+|---|---|
+| `AudioKeepAlive.swift` | **Mới** (thay `PiPKeepAlive.swift`) — chỉ âm thanh im lặng, bỏ hết PiP |
+| `ImageViewer.swift` | **Mới** — khung xem ảnh to, nút ✕ / ⧉, chạm ngoài để đóng |
+| `ContentView.swift` | Bỏ PiP; ảnh thu nhỏ 42×42; chạm dòng loé xanh + "Sao chép thành công" |
+| `SettingsView.swift` | Bỏ mục PiP → "Chạy nền bằng âm thanh"; bảng chọn app mới (tìm kiếm + Trên máy) |
+| `ShortcutLauncher.swift` | Danh mục 124 app có nhóm + `detectInstalled()` dò app đã cài |
+| `ClipNotifier.swift` | Banner xuống đáy; tiêu đề "Sao chép thành công" màu xanh |
+| `ClipDynamicApp.swift` | Overlay banner đổi sang `.bottom` |
+| `Info.plist` | `LSApplicationQueriesSchemes` đồng bộ đúng 50 scheme; giữ `UIBackgroundModes=audio` |
+| `project.pbxproj` | Thay file PiP → AudioKeepAlive, thêm ImageViewer, version 1.11 (build 11) |
+
+**Nói thật như cũ:** máy mình không có Xcode nên **không tự build ra .ipa** được; mình chỉ kiểm tra
+tĩnh (mọi reference trong `project.pbxproj` trỏ đúng file thật, không trùng khai báo, 12 file đều
+vào Sources của app target, `Info.plist` đọc hợp lệ bằng `plistlib`). Build bằng GitHub Actions như
+thường lệ: đẩy repo lên → tab **Actions** → *Build unsigned IPA* → **Run workflow**.
+
+---
+
+# ClipDynamic — bảng tạm + Dynamic Island (bản 1.11)
 
 App nhẹ (không thư viện ngoài, không CoreData), lưu mọi thứ bạn copy và hiện trên đảo động.
 

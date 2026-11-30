@@ -93,10 +93,10 @@ final class Notifier: ObservableObject {
         _ = count
     }
 
-    /// Vừa sao chép 1 mục
+    /// Vừa sao chép 1 mục — banner xanh "Sao chép thành công" (bản 1.11)
     func copied(detail: String) {
         let text = detail.isEmpty ? "Sẵn sàng dán ở app khác." : detail
-        show(icon: "doc.on.doc.fill", title: "Đã sao chép", detail: text, tint: .teal)
+        show(icon: "checkmark.circle.fill", title: "Sao chép thành công", detail: text, tint: .green)
     }
 
     /// Phát hiện vừa copy nhưng iOS chưa cho đọc nội dung
@@ -167,6 +167,8 @@ struct BannerHost: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            Spacer(minLength: 0)
+
             if let banner = notifier.banner {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: banner.icon)
@@ -198,12 +200,10 @@ struct BannerHost: View {
                 )
                 .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
                 .padding(.horizontal, 14)
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-
-            Spacer(minLength: 0)
         }
-        .padding(.top, 4)
+        .padding(.bottom, 14)
         .allowsHitTesting(false)
     }
 }
@@ -218,11 +218,12 @@ final class ClipCoordinator {
     private var started = false
     private var copyObserver: NSObjectProtocol?
 
-    /// Công tắc tổng — false là dừng hết (đảo động, PiP, theo dõi bộ nhớ tạm).
+    /// Công tắc tổng — false là dừng hết (đảo động, âm thanh nền, theo dõi bộ nhớ tạm).
     private(set) var isEnabled: Bool =
         UserDefaults.standard.object(forKey: "masterEnabled") as? Bool ?? true
 
-    private var pipPref: Bool {
+    /// Bản 1.11: khoá UserDefaults vẫn giữ tên cũ để người đã cài không mất cài đặt.
+    private var keepAlivePref: Bool {
         UserDefaults.standard.object(forKey: "pipKeepAlive") as? Bool ?? true
     }
 
@@ -264,7 +265,7 @@ final class ClipCoordinator {
 
     // MARK: - Công tắc tổng
 
-    /// Tắt: dừng theo dõi + PiP + kết thúc đảo động. Bật: chạy lại như cũ.
+    /// Tắt: dừng theo dõi + âm thanh nền + kết thúc đảo động. Bật: chạy lại như cũ.
     func setEnabled(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: "masterEnabled")
         isEnabled = on
@@ -279,18 +280,16 @@ final class ClipCoordinator {
         Notifier.shared.requestPermission()
         IslandManager.shared.setEnabled(true)
         PasteboardWatcher.shared.start()
-        if pipPref {
-            PiPKeepAlive.shared.start()
+        if keepAlivePref {
+            AudioKeepAlive.shared.start()
         }
-        let items = ClipStorage.shared.items
-        IslandManager.shared.sync(items: items)
-        PiPKeepAlive.shared.present(items: items, justSaved: nil)
+        IslandManager.shared.sync(items: ClipStorage.shared.items)
         PasteboardWatcher.shared.capturePendingNow()
     }
 
     private func suspend() {
         PasteboardWatcher.shared.stop()
-        PiPKeepAlive.shared.stop()
+        AudioKeepAlive.shared.stop()
         IslandManager.shared.setEnabled(false)
         Notifier.shared.clearPendingNotifications()
     }
@@ -303,8 +302,8 @@ final class ClipCoordinator {
 
         guard isEnabled else { return }
 
-        if pipPref {
-            PiPKeepAlive.shared.start()
+        if keepAlivePref {
+            AudioKeepAlive.shared.start()
         }
 
         PasteboardWatcher.shared.start()
@@ -312,9 +311,7 @@ final class ClipCoordinator {
         // Đọc lại ngay: nếu đang có nội dung chờ (copy lúc ở nền) thì lưu luôn.
         PasteboardWatcher.shared.capturePendingNow()
 
-        let items = ClipStorage.shared.items
-        IslandManager.shared.sync(items: items)
-        PiPKeepAlive.shared.present(items: items, justSaved: nil)
+        IslandManager.shared.sync(items: ClipStorage.shared.items)
     }
 
     /// App vừa bị đẩy xuống nền
@@ -323,14 +320,12 @@ final class ClipCoordinator {
 
         guard isEnabled else { return }
 
-        if pipPref {
-            // Giữ app sống: PiP + phiên âm thanh nền
-            PiPKeepAlive.shared.start()
+        if keepAlivePref {
+            // Giữ app sống: chỉ còn phiên âm thanh im lặng (không PiP)
+            AudioKeepAlive.shared.start()
         }
 
-        let items = ClipStorage.shared.items
-        IslandManager.shared.sync(items: items)
-        PiPKeepAlive.shared.present(items: items, justSaved: nil)
+        IslandManager.shared.sync(items: ClipStorage.shared.items)
     }
 
     // MARK: - Sự kiện
@@ -341,10 +336,7 @@ final class ClipCoordinator {
         // 1. Dynamic Island
         refreshIsland()
 
-        // 2. Cửa sổ PiP: hiện thẻ "Đã lưu ✓"
-        PiPKeepAlive.shared.present(items: ClipStorage.shared.items, justSaved: entry)
-
-        // 3. Thông báo
+        // 2. Thông báo
         let detail: String
         if let entry {
             detail = entry.isImage ? "Ảnh mới đã được lưu." : entry.preview
@@ -357,7 +349,6 @@ final class ClipCoordinator {
     private func didCopyFromIsland(preview: String) {
         // KHÔNG sync lại đảo động ở đây: dữ liệu không đổi, sync sẽ ghi đè state
         // và xoá mất dấu ✓ vừa hiện (lỗi của bản 5).
-        PiPKeepAlive.shared.flashCopied(preview: preview)
         Notifier.shared.copied(detail: preview)
     }
 

@@ -14,7 +14,8 @@ struct ClipDynamicApp: App {
             ContentView()
                 .environmentObject(store)
                 .environmentObject(island)
-                .overlay(alignment: .top) {
+                // Bản 1.11: thông báo trạng thái chuyển xuống ĐÁY màn hình
+                .overlay(alignment: .bottom) {
                     BannerHost()
                 }
         }

@@ -14,7 +14,7 @@ struct SettingsView: View {
     @EnvironmentObject private var island: IslandManager
 
     @ObservedObject private var watcher = PasteboardWatcher.shared
-    @ObservedObject private var keepAlive = PiPKeepAlive.shared
+    @ObservedObject private var keepAlive = AudioKeepAlive.shared
     @ObservedObject private var notifier = Notifier.shared
     @ObservedObject private var shortcuts = ShortcutStore.shared
 
@@ -86,8 +86,8 @@ struct SettingsView: View {
                     Text(masterEnabled ? "ClipDynamic đang bật" : "ClipDynamic đã tắt")
                         .font(.subheadline.weight(.semibold))
                     Text(masterEnabled
-                         ? "Đảo động, PiP và theo dõi bộ nhớ tạm cùng chạy."
-                         : "Đã dừng hết: không theo dõi, không PiP, đảo động tắt.")
+                         ? "Đảo động, âm thanh nền và theo dõi bộ nhớ tạm cùng chạy."
+                         : "Đã dừng hết: không theo dõi, không chạy nền, đảo động tắt.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(3)
@@ -111,11 +111,11 @@ struct SettingsView: View {
             )
 
             statusRow(
-                color: keepAlive.isPiPActive ? .green : (keepAlive.isRunning ? .cyan : .secondary),
-                title: keepAlive.isPiPActive
-                    ? "Cửa sổ PiP đang chạy"
-                    : (keepAlive.isRunning ? "PiP đã sẵn sàng" : "PiP đang tắt"),
-                detail: keepAlive.lastError ?? "Khung vuông nhỏ ở góc màn hình, hiện luôn nội dung vừa copy."
+                color: keepAlive.isRunning ? .green : (keepAliveEnabled ? .orange : .secondary),
+                title: keepAlive.isRunning
+                    ? "Đang chạy nền bằng âm thanh"
+                    : (keepAliveEnabled ? "Chưa giữ được nền" : "Chạy nền đang tắt"),
+                detail: keepAlive.lastError ?? "Chỉ một phiên âm thanh im lặng, không nghe thấy gì, không có khung nào trên màn hình."
             )
 
             statusRow(
@@ -180,18 +180,20 @@ struct SettingsView: View {
         Section {
             Toggle(isOn: $keepAliveEnabled) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Giữ chạy nền bằng PiP")
+                    Text("Giữ chạy nền bằng âm thanh")
                         .font(.subheadline.weight(.semibold))
-                    Text(keepAlive.isPiPActive
-                         ? "Đang chạy: khung PiP hiện nội dung vừa copy, app không bị treo."
-                         : "Vuốt app ra vẫn quét clipboard — khung PiP nhỏ ở góc màn hình.")
+                    Text(keepAlive.isRunning
+                         ? "Đang chạy: một đoạn âm thanh im lặng giữ app sống, đảo động vẫn cập nhật."
+                         : "Bật lên thì vuốt app ra vẫn theo dõi được bộ nhớ tạm. Không hiện khung nào trên màn hình.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(3)
                 }
             }
+        } header: {
+            Text("Chạy nền")
         } footer: {
-            Text("Khung PiP là hình vuông và hiện luôn nội dung vừa lưu. Muốn nhỏ như icon app thì chụm 2 ngón vào khung — iOS sẽ nhớ kích thước cho lần sau. Cửa sổ này chạy song song với Đảo động. Đừng bấm tắt (X) trên khung PiP, tắt là iOS treo app; muốn dừng hẳn thì gạt công tắc này.")
+            Text("Bản 1.11 đã bỏ hoàn toàn cửa sổ PiP. Cách giữ nền bây giờ là phát một file im lặng lặp lại — bạn không nghe thấy gì và không thấy khung nào trên màn hình. Đổi lại pin hao hơn một chút khi app ở nền; nếu thấy tốn pin thì gạt công tắc này tắt đi, đổi lại app có thể bị iOS tạm dừng khi ở nền.")
                 .font(.caption2)
         }
     }
@@ -327,13 +329,15 @@ struct SettingsView: View {
     }
 
     private static var appVersion: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.10"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "10"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.11"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "11"
         return "\(short) (\(build))"
     }
 }
 
 // MARK: - Gán ứng dụng cho một ô
+// BẢN 1.11: chọn được mọi ứng dụng — có ô tìm kiếm, tab "Trên máy",
+// danh mục nhóm theo chủ đề, và 2 đường dự phòng (URL tự nhập / Phím tắt).
 
 struct ShortcutPickerView: View {
 
@@ -342,141 +346,251 @@ struct ShortcutPickerView: View {
     @ObservedObject private var shortcuts = ShortcutStore.shared
     @Environment(\.dismiss) private var dismiss
 
+    @State private var query = ""
+    @State private var showInstalledOnly = false
+    @State private var installed: Set<String>? = nil
+    @State private var detecting = false
+
     @State private var customName = ""
     @State private var customURL = ""
     @State private var shortcutName = ""
 
-    private let columns = [GridItem(.adaptive(minimum: 74), spacing: 14)]
+    private let columns = [GridItem(.adaptive(minimum: 76), spacing: 14)]
 
     var body: some View {
         NavigationStack {
             List {
-                if let current = shortcuts.target(slot: slot) {
-                    Section {
-                        HStack(spacing: 12) {
-                            Text(current.emoji)
-                                .font(.system(size: 26))
-                                .frame(width: 44, height: 44)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(Color(hexString: current.tintHex).opacity(0.35))
-                                )
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(current.title)
-                                    .font(.subheadline.weight(.semibold))
-                                Text(current.urlString)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                        }
-
-                        Button(role: .destructive) {
-                            shortcuts.clear(slot: slot)
-                            dismiss()
-                        } label: {
-                            Label("Bỏ gán ô này", systemImage: "trash")
-                                .font(.subheadline.weight(.semibold))
-                        }
-                    } header: {
-                        Text("Ô số \(slot + 1) đang gán")
-                    }
-                }
-
-                Section {
-                    LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(AppCatalog.presets) { preset in
-                            Button {
-                                assign(preset)
-                            } label: {
-                                VStack(spacing: 6) {
-                                    ZStack {
-                                        RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                            .fill(
-                                                LinearGradient(
-                                                    colors: [
-                                                        Color(hexString: preset.tintHex),
-                                                        Color(hexString: preset.tintHex).opacity(0.55)
-                                                    ],
-                                                    startPoint: .topLeading,
-                                                    endPoint: .bottomTrailing
-                                                )
-                                            )
-                                        Text(preset.emoji)
-                                            .font(.system(size: 24))
-                                    }
-                                    .frame(width: 58, height: 58)
-
-                                    Text(preset.title)
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.7)
-                                }
-                                .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.vertical, 6)
-                } header: {
-                    Text("Ứng dụng có sẵn")
-                } footer: {
-                    Text("Chạm một ứng dụng để gán vào ô số \(slot + 1).")
-                        .font(.caption2)
-                }
-
-                Section {
-                    TextField("Tên hiển thị", text: $customName)
-                    TextField("URL scheme (ví dụ momo://)", text: $customURL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Button {
-                        assignCustom()
-                    } label: {
-                        Label("Gán URL này", systemImage: "link")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .disabled(customURL.trimmed.isEmpty)
-                } header: {
-                    Text("URL tuỳ chỉnh")
-                } footer: {
-                    Text("Dùng cho ứng dụng không có trong danh sách trên. Nếu bạn biết app đó mở bằng scheme gì (ví dụ momo://, beapp://), điền vào đây.")
-                        .font(.caption2)
-                }
-
-                Section {
-                    TextField("Tên phím tắt", text: $shortcutName)
-                    Button {
-                        assignShortcut()
-                    } label: {
-                        Label("Gán phím tắt", systemImage: "bolt.fill")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .disabled(shortcutName.trimmed.isEmpty)
-                } header: {
-                    Text("Chạy một Phím tắt")
-                } footer: {
-                    Text("Cách chắc ăn cho mọi ứng dụng: mở app Phím tắt, tạo phím tắt có hành động “Mở ứng dụng”, đặt tên, rồi gán đúng tên đó ở đây.")
-                        .font(.caption2)
-                }
+                currentSection
+                pickerSection
+                customSection
+                shortcutSection
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(Color(hex: 0x0A0A0B).ignoresSafeArea())
             .navigationTitle("Ô lối tắt \(slot + 1)")
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, prompt: "Tìm ứng dụng (Zalo, MoMo, TikTok…)")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Huỷ") { dismiss() }
                 }
             }
+            .onAppear(perform: detectIfNeeded)
         }
         .preferredColorScheme(.dark)
     }
 
+    // MARK: Ô đang gán
+
+    @ViewBuilder
+    private var currentSection: some View {
+        if let current = shortcuts.target(slot: slot) {
+            Section {
+                HStack(spacing: 12) {
+                    Text(current.emoji)
+                        .font(.system(size: 26))
+                        .frame(width: 44, height: 44)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(Color(hexString: current.tintHex).opacity(0.35))
+                        )
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(current.title)
+                            .font(.subheadline.weight(.semibold))
+                        Text(current.urlString)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+
+                Button(role: .destructive) {
+                    shortcuts.clear(slot: slot)
+                    dismiss()
+                } label: {
+                    Label("Bỏ gán ô này", systemImage: "trash")
+                        .font(.subheadline.weight(.semibold))
+                }
+            } header: {
+                Text("Ô số \(slot + 1) đang gán")
+            }
+        }
+    }
+
+    // MARK: Danh mục ứng dụng
+
+    private var pickerSection: some View {
+        Section {
+            Picker("", selection: $showInstalledOnly) {
+                Text("Tất cả").tag(false)
+                Text("Trên máy").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+
+            if showInstalledOnly && installed == nil {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Đang dò ứng dụng trên máy…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 6)
+            }
+
+            ForEach(visibleGroups, id: \.name) { group in
+                if !group.items.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(group.name)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .textCase(.uppercase)
+
+                        LazyVGrid(columns: columns, spacing: 14) {
+                            ForEach(group.items) { preset in
+                                appButton(preset)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        } header: {
+            Text("Chọn ứng dụng")
+        } footer: {
+            Text(showInstalledOnly
+                 ? "iOS không cho app đọc danh sách ứng dụng đã cài, nên chỉ dò được những app có scheme khai báo sẵn (khoảng 50 app phổ biến). App khác cứ chọn ở tab “Tất cả” — vẫn mở bình thường."
+                 : "Chạm một ứng dụng để gán vào ô số \(slot + 1). Danh mục hơn 120 app, gõ tên để lọc nhanh.")
+                .font(.caption2)
+        }
+    }
+
+    private func appButton(_ preset: AppPreset) -> some View {
+        Button {
+            assign(preset)
+        } label: {
+            VStack(spacing: 6) {
+                ZStack(alignment: .topTrailing) {
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(hexString: preset.tintHex),
+                                    Color(hexString: preset.tintHex).opacity(0.55)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 58, height: 58)
+                        .overlay(
+                            Text(preset.emoji)
+                                .font(.system(size: 24))
+                        )
+
+                    if installed?.contains(preset.id) == true {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.white, Color.green)
+                            .padding(2)
+                    }
+                }
+
+                Text(preset.title)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private struct CatalogGroup: Identifiable {
+        var id: String { name }
+        let name: String
+        let items: [AppPreset]
+    }
+
+    private var visibleGroups: [CatalogGroup] {
+        let q = query.trimmed.lowercased()
+
+        var base = AppCatalog.presets
+        if let installed, showInstalledOnly {
+            base = base.filter { installed.contains($0.id) }
+        }
+        if !q.isEmpty {
+            base = base.filter { $0.title.lowercased().contains(q) || $0.scheme.lowercased().contains(q) }
+        }
+
+        let order = ["Việt Nam", "Ngân hàng", "Mạng xã hội", "Tiện ích", "Giải trí", "Công việc", "Đời sống", "Khác"]
+        var groups: [CatalogGroup] = []
+
+        for name in order {
+            let items = base.filter { $0.group == name }
+            if !items.isEmpty { groups.append(CatalogGroup(name: name, items: items)) }
+        }
+
+        return groups
+    }
+
+    // MARK: URL tự nhập
+
+    private var customSection: some View {
+        Section {
+            TextField("Tên hiển thị", text: $customName)
+            TextField("URL scheme (ví dụ momo://)", text: $customURL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+
+            Button {
+                assignCustom()
+            } label: {
+                Label("Gán URL này", systemImage: "link")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .disabled(customURL.trimmed.isEmpty)
+        } header: {
+            Text("URL tuỳ chỉnh")
+        } footer: {
+            Text("Cho ứng dụng không có trong danh mục. Nếu biết app mở bằng scheme gì (ví dụ momo://, be://, vcbmb://) thì điền vào đây.")
+                .font(.caption2)
+        }
+    }
+
+    // MARK: Phím tắt
+
+    private var shortcutSection: some View {
+        Section {
+            TextField("Tên phím tắt", text: $shortcutName)
+            Button {
+                assignShortcut()
+            } label: {
+                Label("Gán phím tắt", systemImage: "bolt.fill")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .disabled(shortcutName.trimmed.isEmpty)
+        } header: {
+            Text("Chạy một Phím tắt")
+        } footer: {
+            Text("Cách chắc ăn cho MỌI ứng dụng: mở app Phím tắt, tạo phím tắt có hành động “Mở ứng dụng”, đặt tên, rồi gán đúng tên đó ở đây.")
+                .font(.caption2)
+        }
+    }
+
     // MARK: - Actions
+
+    private func detectIfNeeded() {
+        guard installed == nil, !detecting else { return }
+        detecting = true
+        let found = ShortcutStore.shared.detectInstalled()
+        installed = found
+        detecting = false
+    }
 
     private func assign(_ preset: AppPreset) {
         ShortcutStore.shared.assign(

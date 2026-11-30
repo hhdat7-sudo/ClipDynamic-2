@@ -1,13 +1,20 @@
 // ContentView.swift
-// Màn hình chính — thiết kế lại (bản 1.10)
+// Màn hình chính — bản 1.11
 //
 //  ┌──────────────────────────────────────┐
 //  │ [⚙️]        ClipDynamic        [⚡]   │  ← cài đặt ở góc trên TRÁI
 //  ├──────────────────────────────────────┤
 //  │  [＋] [＋] [＋] [＋]                  │  ← ô lối tắt mở ứng dụng tuỳ thích
 //  │  Bảng tạm (7)              Xoá hết   │  ← lịch sử bộ nhớ tạm
-//  │  ...                                 │
+//  │  [ảnh] nội dung…  (chạm ảnh = xem to)
 //  └──────────────────────────────────────┘
+//
+// BẢN 1.11:
+//   • Bỏ PiP hoàn toàn, chỉ còn phiên âm thanh im lặng giữ đảo động.
+//   • Ảnh trong bảng tạm hiện ảnh thu nhỏ; chạm vào ảnh -> mở to đúng tỉ lệ,
+//     có nút (x) và (copy), chạm ra ngoài ảnh là quay lại danh sách.
+//   • Chạm vào một dòng để sao chép -> cả dòng loé xanh + banner "Sao chép thành công".
+//   • Thông báo trạng thái bật/tắt app đã chuyển xuống đáy màn hình.
 
 import SwiftUI
 import UIKit
@@ -19,14 +26,14 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @ObservedObject private var watcher = PasteboardWatcher.shared
-    @ObservedObject private var keepAlive = PiPKeepAlive.shared
+    @ObservedObject private var keepAlive = AudioKeepAlive.shared
     @ObservedObject private var notifier = Notifier.shared
     @ObservedObject private var shortcuts = ShortcutStore.shared
 
     @AppStorage("retentionDays") private var retentionDays: Int = 1
     @AppStorage("pipKeepAlive") private var keepAliveEnabled: Bool = true
 
-    /// Công tắc tổng: tắt là đảo động + PiP + theo dõi bộ nhớ tạm dừng hết.
+    /// Công tắc tổng: tắt là đảo động + âm thanh nền + theo dõi bộ nhớ tạm dừng hết.
     @AppStorage("masterEnabled") private var masterEnabled: Bool = true
 
     /// Số ô lối tắt hiển thị (4 hoặc 8).
@@ -36,6 +43,11 @@ struct ContentView: View {
     @State private var pickerSlot: SlotRef?
     @State private var confirmClearAll = false
     @State private var scrollToHistory = false
+
+    /// Dòng vừa sao chép (để loé xanh)
+    @State private var flashID: String?
+    /// Ảnh đang xem to
+    @State private var viewer: ViewerItem?
 
     private let bg = Color(hex: 0x0A0A0B)
     private let accent = Color(hex: 0x4FC3F7)
@@ -69,6 +81,17 @@ struct ContentView: View {
                         scrollToHistory = false
                     }
                 }
+            }
+
+            // Xem ảnh toàn màn hình — nằm trên cùng, dưới banner thông báo
+            if let viewer {
+                ImageViewerOverlay(
+                    item: viewer,
+                    onCopy: { copyImageInViewer(viewer) },
+                    onClose: { self.viewer = nil }
+                )
+                .transition(.opacity)
+                .zIndex(10)
             }
         }
         .preferredColorScheme(.dark)
@@ -135,7 +158,7 @@ struct ContentView: View {
             case .active:
                 ClipCoordinator.shared.appBecameActive(retentionDays: retentionDays)
             case .background, .inactive:
-                // Có PiP giữ nền thì KHÔNG dừng vòng quét nữa
+                // Có âm thanh nền giữ app sống thì KHÔNG dừng vòng quét nữa
                 ClipCoordinator.shared.appBecameBackground(retentionDays: retentionDays)
             @unknown default:
                 break
@@ -147,7 +170,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Header (cài đặt bên trái, công tắc tổng bên phải)
+    // MARK: - Header
 
     private var header: some View {
         HStack(spacing: 10) {
@@ -198,7 +221,7 @@ struct ContentView: View {
                 Text("ClipDynamic đã tắt")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
-                Text("Đã dừng hết: không theo dõi, không PiP, đảo động tắt.")
+                Text("Đã dừng hết: không theo dõi, không chạy nền, đảo động tắt.")
                     .font(.system(size: 12))
                     .foregroundStyle(.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
@@ -406,13 +429,20 @@ struct ContentView: View {
     }
 
     private func historyRow(_ item: ClipEntry) -> some View {
-        HStack(spacing: 12) {
-            thumbnail(item)
-                .frame(width: 34, height: 34)
-                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        let flashing = flashID == item.id
+
+        return HStack(spacing: 12) {
+            thumbnail(item, entry: item)
+                .frame(width: 42, height: 42)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .highPriorityGesture(
+                    TapGesture().onEnded { tapThumbnail(item) }
+                )
+                .accessibilityLabel(item.isImage ? "Xem ảnh to" : "Sao chép nội dung")
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.isImage ? "Ảnh" : item.preview)
+                Text(item.isImage ? "Ảnh — chạm ảnh để xem to" : item.preview)
                     .font(.system(size: 14))
                     .foregroundStyle(.white)
                     .lineLimit(2)
@@ -428,9 +458,9 @@ struct ContentView: View {
             Button {
                 copyItem(item)
             } label: {
-                Image(systemName: "doc.on.doc")
+                Image(systemName: flashing ? "checkmark" : "doc.on.doc")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(accent)
+                    .foregroundStyle(flashing ? Color.green : accent)
                     .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             }
@@ -438,11 +468,22 @@ struct ContentView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.green.opacity(flashing ? 0.18 : 0))
+        )
         .contentShape(Rectangle())
         .onTapGesture {
             copyItem(item)
         }
         .contextMenu {
+            if item.isImage {
+                Button {
+                    tapThumbnail(item)
+                } label: {
+                    Label("Xem ảnh to", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+            }
             Button {
                 copyItem(item)
             } label: {
@@ -458,14 +499,26 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func thumbnail(_ item: ClipEntry) -> some View {
+    private func thumbnail(_ item: ClipEntry, entry: ClipEntry) -> some View {
         if item.isImage, let image = store.image(for: item) {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                )
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(3)
+                        .background(Circle().fill(Color.black.opacity(0.55)))
+                        .padding(3)
+                }
         } else if item.isImage {
             ZStack {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Color(hex: 0x1F6FEB).opacity(0.22))
                 Image(systemName: "photo")
                     .font(.system(size: 15))
@@ -473,7 +526,7 @@ struct ContentView: View {
             }
         } else {
             ZStack {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Color(hex: 0x2AA198).opacity(0.18))
                 Image(systemName: "text.alignleft")
                     .font(.system(size: 14, weight: .semibold))
@@ -506,13 +559,51 @@ struct ContentView: View {
         }
     }
 
+    /// Chạm vào ảnh thu nhỏ: mở to; chạm vào chữ/dòng: sao chép.
+    private func tapThumbnail(_ item: ClipEntry) {
+        if item.isImage, let image = store.image(for: item) {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(.easeOut(duration: 0.18)) {
+                viewer = ViewerItem(id: item.id, image: image)
+            }
+        } else {
+            copyItem(item)   // ảnh đã mất file, hoặc là mục chữ
+        }
+    }
+
+    private func copyImageInViewer(_ item: ViewerItem) {
+        guard let entry = store.items.first(where: { $0.id == item.id }) else {
+            say("Mục này không còn trong bảng tạm")
+            return
+        }
+        if store.copyToPasteboard(entry) {
+            island.markCopied(entry.id)
+            flash(entry.id)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            Notifier.shared.copied(detail: "Ảnh")
+        } else {
+            say("Không đọc được ảnh này")
+        }
+    }
+
     private func copyItem(_ item: ClipEntry) {
         if store.copyToPasteboard(item) {
             island.markCopied(item.id)
-            keepAlive.flashCopied(preview: item.isImage ? "Ảnh" : item.preview)
-            say("Đã sao chép lại")
+            flash(item.id)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            Notifier.shared.copied(detail: item.isImage ? "Ảnh" : item.preview)
         } else {
             say("Mục này không còn đọc được")
+        }
+    }
+
+    /// Loé xanh cả dòng trong ~0,9 giây rồi trả lại bình thường
+    private func flash(_ id: String) {
+        withAnimation(.easeOut(duration: 0.16)) { flashID = id }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+            guard flashID == id else { return }
+            withAnimation(.easeIn(duration: 0.25)) { flashID = nil }
         }
     }
 
@@ -539,7 +630,7 @@ struct ContentView: View {
 
         if store.copyToPasteboard(entry) {
             island.markCopied(entry.id)
-            keepAlive.flashCopied(preview: entry.isImage ? "Ảnh" : entry.preview)
+            flash(entry.id)
             Notifier.shared.copied(detail: entry.isImage ? "Ảnh" : entry.preview)
         } else {
             say("Không đọc được mục này (file ảnh có thể đã bị xoá)")
