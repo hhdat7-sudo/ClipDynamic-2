@@ -1,5 +1,13 @@
 // ContentView.swift
-// UI chính — cố ý tối giản: 1 màn hình, không tab, không đồ hoạ nặng.
+// Màn hình chính — thiết kế lại (bản 1.10)
+//
+//  ┌──────────────────────────────────────┐
+//  │ [⚙️]        ClipDynamic        [⚡]   │  ← cài đặt ở góc trên TRÁI
+//  ├──────────────────────────────────────┤
+//  │  [＋] [＋] [＋] [＋]                  │  ← ô lối tắt mở ứng dụng tuỳ thích
+//  │  Bảng tạm (7)              Xoá hết   │  ← lịch sử bộ nhớ tạm
+//  │  ...                                 │
+//  └──────────────────────────────────────┘
 
 import SwiftUI
 import UIKit
@@ -13,6 +21,7 @@ struct ContentView: View {
     @ObservedObject private var watcher = PasteboardWatcher.shared
     @ObservedObject private var keepAlive = PiPKeepAlive.shared
     @ObservedObject private var notifier = Notifier.shared
+    @ObservedObject private var shortcuts = ShortcutStore.shared
 
     @AppStorage("retentionDays") private var retentionDays: Int = 1
     @AppStorage("pipKeepAlive") private var keepAliveEnabled: Bool = true
@@ -20,68 +29,85 @@ struct ContentView: View {
     /// Công tắc tổng: tắt là đảo động + PiP + theo dõi bộ nhớ tạm dừng hết.
     @AppStorage("masterEnabled") private var masterEnabled: Bool = true
 
-    @State private var showSheet = false
+    /// Số ô lối tắt hiển thị (4 hoặc 8).
+    @AppStorage("shortcutCount") private var shortcutCount: Int = 4
+
+    @State private var showSettings = false
+    @State private var pickerSlot: SlotRef?
+    @State private var confirmClearAll = false
+    @State private var scrollToHistory = false
+
+    private let bg = Color(hex: 0x0A0A0B)
+    private let accent = Color(hex: 0x4FC3F7)
 
     var body: some View {
-        NavigationStack {
-            List {
-                masterSection
-                statusSection
-                    .disabled(!masterEnabled)
-                permissionSection
-                    .disabled(!masterEnabled)
-                pasteSection
-                    .disabled(!masterEnabled)
-                backgroundSection
-                    .disabled(!masterEnabled)
-                retentionSection
-                listSection
-            }
-            .listStyle(.insetGrouped)
-            .navigationTitle("ClipDynamic")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showSheet = true
-                    } label: {
-                        Image(systemName: "list.bullet.rectangle")
+        ZStack {
+            bg.ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                header
+
+                ScrollViewReader { proxy in
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 18) {
+                            if !masterEnabled { masterCard }
+
+                            shortcutsCard
+
+                            historyCard
+                                .id("history")
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 2)
+                        .padding(.bottom, 34)
+                    }
+                    .onChange(of: scrollToHistory) { _, go in
+                        guard go else { return }
+                        withAnimation(.easeOut(duration: 0.28)) {
+                            proxy.scrollTo("history", anchor: .top)
+                        }
+                        scrollToHistory = false
                     }
                 }
             }
         }
-        .sheet(isPresented: $showSheet) {
-            ClipListSheet(
-                onCopied: { msg in
-                    say(msg)
-                    island.sync(items: store.items)
-                },
-                onClose: { showSheet = false }
-            )
-            .presentationDetents([.fraction(0.28), .medium])
-            .presentationDragIndicator(.visible)
-            .environmentObject(store)
-            .environmentObject(island)
+        .preferredColorScheme(.dark)
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
+                .environmentObject(store)
+                .environmentObject(island)
+        }
+        .sheet(item: $pickerSlot) { ref in
+            ShortcutPickerView(slot: ref.id)
+        }
+        .confirmationDialog("Xoá toàn bộ bảng tạm?", isPresented: $confirmClearAll, titleVisibility: .visible) {
+            Button("Xoá hết", role: .destructive) {
+                store.clearAll()
+                island.sync(items: store.items)
+                say("Đã xoá hết bảng tạm")
+            }
+            Button("Huỷ", role: .cancel) { }
+        } message: {
+            Text("Toàn bộ nội dung đã lưu sẽ bị xoá, kể cả ảnh.")
         }
         .onOpenURL { url in
             if url.host == "copy" {
-                // Bấm nút sao chép trên đảo động / màn hình khoá
                 copyFromURL(url)
                 return
             }
             if url.host == "capture" {
-                // Bấm vào thông báo "Có nội dung mới" -> đọc và lưu ngay
                 PasteboardWatcher.shared.capturePendingNow()
                 island.sync(items: store.items)
+                scrollToHistory = true
                 return
             }
             if url.host == "sheet" || url.absoluteString.contains("sheet") {
-                pasteNow()
-                showSheet = true
+                PasteboardWatcher.shared.capturePendingNow()
+                island.sync(items: store.items)
+                scrollToHistory = true
             }
         }
         .onAppear {
-            // Coordinator nối clipboard -> Dynamic Island -> cửa sổ PiP -> thông báo
             ClipCoordinator.shared.start()
             Notifier.shared.refreshAuthorization()
 
@@ -121,262 +147,376 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Sections
+    // MARK: - Header (cài đặt bên trái, công tắc tổng bên phải)
 
-    private var masterSection: some View {
-        Section {
-            Toggle(isOn: $masterEnabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(masterEnabled ? "ClipDynamic đang bật" : "ClipDynamic đã tắt")
-                        .font(.subheadline.weight(.semibold))
-                    Text(masterEnabled
-                         ? "Đảo động, PiP và theo dõi bộ nhớ tạm cùng chạy."
-                         : "Đã dừng hết: không theo dõi, không PiP, đảo động tắt.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                }
-            }
-            .tint(.green)
-        } footer: {
-            Text("Tắt công tắc này là mọi thứ dừng lại, kể cả đảo động. Bật lại là chạy y như cũ.")
-                .font(.caption2)
-        }
-    }
-
-    private var statusSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                Circle()
-                    .fill(island.isLive ? Color.green : Color.orange)
-                    .frame(width: 9, height: 9)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(island.isLive ? "Đảo động đang bật" : "Đảo động chưa bật")
-                        .font(.subheadline.weight(.semibold))
-                    Text(island.lastError ?? "Nhấn giữ đảo để xem 3 mục mới nhất + nút sao chép.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-
-                Spacer(minLength: 0)
-
-                Button {
-                    pasteNow()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.body.weight(.semibold))
-                }
-                .buttonStyle(.borderless)
-            }
-            .padding(.vertical, 2)
-
-            HStack(spacing: 12) {
-                Circle()
-                    .fill(keepAlive.isPiPActive ? Color.green : (keepAlive.isRunning ? Color.cyan : Color.secondary))
-                    .frame(width: 9, height: 9)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(keepAlive.isPiPActive ? "Cửa sổ PiP đang chạy" : (keepAlive.isRunning ? "PiP đã sẵn sàng" : "PiP đang tắt"))
-                        .font(.subheadline.weight(.semibold))
-                    Text(keepAlive.lastError ?? "Khung vuông nhỏ ở góc màn hình, hiện luôn nội dung vừa copy.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-
-                Spacer(minLength: 0)
-
-                Text(keepAlive.engine == .content ? "nội dung" : "giữ nền")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.vertical, 2)
-        }
-    }
-
-    private var permissionSection: some View {
-        Section {
-            HStack(spacing: 12) {
-                Circle()
-                    .fill(notifier.notificationsEnabled ? Color.green : Color.orange)
-                    .frame(width: 9, height: 9)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(notifier.notificationsEnabled ? "Thông báo đã bật" : "Thông báo chưa bật")
-                        .font(.subheadline.weight(.semibold))
-                    Text(notifier.notificationsEnabled
-                         ? "Copy ở app khác là có thông báo ngay, kể cả khi ClipDynamic đang ở nền."
-                         : "Chưa có quyền thông báo thì iOS không hiện popup khi bạn copy.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, 2)
-
-            if !notifier.notificationsEnabled {
-                Button {
-                    Notifier.shared.openSystemSettings()
-                } label: {
-                    Label("Mở Cài đặt để bật thông báo", systemImage: "bell.badge")
-                        .font(.subheadline.weight(.semibold))
-                }
-            }
-
-            HStack(spacing: 12) {
-                Circle()
-                    .fill(watcher.needsPastePermission ? Color.orange : Color.green)
-                    .frame(width: 9, height: 9)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(watcher.needsPastePermission ? "iOS đang chặn đọc bộ nhớ tạm" : "Quyền dán đang ổn")
-                        .font(.subheadline.weight(.semibold))
-                    Text(watcher.needsPastePermission
-                         ? "Cài đặt › ClipDynamic › Dán từ ứng dụng khác › Cho phép. Xong là nội dung tự lưu ở nền."
-                         : "Đã đọc được nội dung bạn copy.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, 2)
-
-            if watcher.needsPastePermission {
-                Button {
-                    Notifier.shared.openSystemSettings()
-                } label: {
-                    Label("Mở Cài đặt › Dán từ ứng dụng khác", systemImage: "hand.raised.slash")
-                        .font(.subheadline.weight(.semibold))
-                }
-
-                Button {
-                    PasteboardWatcher.shared.capturePendingNow()
-                } label: {
-                    Label("Lưu nội dung đang chờ", systemImage: "arrow.down.doc")
-                        .font(.subheadline.weight(.semibold))
-                }
-            }
-        } header: {
-            Text("Thông báo & quyền")
-        } footer: {
-            Text("iOS chỉ cho app đọc bộ nhớ tạm khi bạn đồng ý. Bật “Dán từ ứng dụng khác = Cho phép” thì copy ở app khác là ClipDynamic tự lưu và báo ngay, không hỏi lại.")
-                .font(.caption2)
-        }
-    }
-
-    private var pasteSection: some View {
-        Section {
+    private var header: some View {
+        HStack(spacing: 10) {
             Button {
-                pasteNow()
+                showSettings = true
             } label: {
-                Label("Dán nội dung vừa copy", systemImage: "doc.on.clipboard")
-                    .font(.subheadline.weight(.semibold))
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(Color.white.opacity(0.08)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cài đặt")
+
+            Spacer(minLength: 0)
+
+            Text("ClipDynamic")
+                .font(.system(size: 17, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
+
+            Spacer(minLength: 0)
+
+            Button {
+                toggleMaster()
+            } label: {
+                Image(systemName: masterEnabled ? "bolt.fill" : "bolt.slash.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(masterEnabled ? Color(hex: 0x34C759) : Color.white.opacity(0.45))
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(Color.white.opacity(0.08)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(masterEnabled ? "Tắt ClipDynamic" : "Bật ClipDynamic")
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 12)
+    }
+
+    // MARK: - Thẻ cảnh báo khi đang tắt
+
+    private var masterCard: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("ClipDynamic đã tắt")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text("Đã dừng hết: không theo dõi, không PiP, đảo động tắt.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
+            Spacer(minLength: 0)
+
+            Toggle("", isOn: Binding(
+                get: { masterEnabled },
+                set: { _ in toggleMaster() }
+            ))
+            .labelsHidden()
+            .tint(.green)
+        }
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(Color.white.opacity(0.06))
+        )
+    }
+
+    // MARK: - Ô lối tắt
+
+    private var shortcutsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: watcher.isRunning ? "dot.radiowaves.left.and.right" : "pause.circle")
-                    .font(.caption)
-                    .foregroundStyle(watcher.isRunning ? .green : .secondary)
-                Text(watcher.isRunning
-                     ? (keepAlive.isRunning
-                        ? "Đang theo dõi cả khi ở app khác (PiP + âm thanh nền)"
-                        : "Đang theo dõi bộ nhớ tạm (app đang mở)")
-                     : "Đang tạm dừng theo dõi")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        } header: {
-            Text("Dán từ ứng dụng khác")
-        } footer: {
-            Text("Copy ở app khác rồi quay lại đây là tự lưu. Nếu iOS hỏi “Cho phép dán?” thì chọn Cho phép — đổi lại ở Cài đặt › ClipDynamic › Dán từ ứng dụng khác.")
-                .font(.caption2)
-        }
-    }
+                Text("Lối tắt")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.55))
 
-    private var backgroundSection: some View {
-        Section {
-            Toggle(isOn: $keepAliveEnabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Giữ chạy nền bằng PiP")
-                        .font(.subheadline.weight(.semibold))
-                    Text(keepAlive.isPiPActive
-                         ? "Đang chạy: khung PiP hiện nội dung vừa copy, app không bị treo."
-                         : "Vuốt app ra vẫn quét clipboard — khung PiP nhỏ ở góc màn hình.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
+                Spacer(minLength: 0)
+
+                Text("chạm ＋ để gán · nhấn giữ để đổi")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.white.opacity(0.3))
+            }
+
+            LazyVGrid(columns: shortcutColumns, spacing: 14) {
+                ForEach(0..<slotCount, id: \.self) { slot in
+                    shortcutTile(slot: slot)
                 }
             }
-        } footer: {
-            Text("Khung PiP là hình vuông và hiện luôn nội dung vừa lưu. Muốn nhỏ như icon app thì kéo 2 ngón vào khung — iOS sẽ nhớ kích thước cho lần sau. Cửa sổ này chạy song song với Đảo động. Đừng bấm tắt (X) trên khung PiP, tắt là iOS treo app; muốn dừng hẳn thì gạt công tắc này.")
-                .font(.caption2)
         }
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(Color.white.opacity(0.045))
+        )
     }
 
-    private var retentionSection: some View {
-        Section("Tự xoá sau") {
-            Picker("Tự xoá", selection: $retentionDays) {
-                Text("24 giờ").tag(1)
-                Text("7 ngày").tag(7)
-                Text("Không xoá").tag(0)
-            }
-            .pickerStyle(.segmented)
-        }
+    private var slotCount: Int {
+        shortcutCount >= 8 ? 8 : 4
     }
 
-    private var listSection: some View {
-        Section {
-            if store.items.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Chưa có gì trong bảng tạm.")
-                        .font(.subheadline.weight(.medium))
-                    Text("Copy 1 đoạn chữ hoặc 1 ảnh rồi quay lại app này — nội dung sẽ tự được lưu.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 8)
-            } else {
-                ForEach(store.items) { item in
-                    ClipRowView(entry: item) {
-                        say(store.copyToPasteboard(item) ? "Đã copy lại" : "Mục này không còn đọc được")
+    private var shortcutColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 14), count: 4)
+    }
+
+    @ViewBuilder
+    private func shortcutTile(slot: Int) -> some View {
+        if let target = shortcuts.target(slot: slot) {
+            let tint = Color(hexString: target.tintHex)
+
+            Button {
+                openShortcut(target)
+            } label: {
+                VStack(spacing: 6) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [tint.opacity(0.95), tint.opacity(0.5)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                        Text(target.emoji)
+                            .font(.system(size: 25))
                     }
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        say(store.copyToPasteboard(item) ? "Đã copy lại" : "Mục này không còn đọc được")
-                    }
-                }
-                .onDelete { offsets in
-                    offsets.map { store.items[$0] }.forEach { store.delete($0) }
-                    island.sync(items: store.items)
+                    .aspectRatio(1, contentMode: .fit)
+
+                    Text(target.title)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             }
-        } header: {
-            HStack {
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button {
+                    pickerSlot = SlotRef(id: slot)
+                } label: {
+                    Label("Đổi ứng dụng", systemImage: "arrow.triangle.2.circlepath")
+                }
+                Button(role: .destructive) {
+                    shortcuts.clear(slot: slot)
+                } label: {
+                    Label("Bỏ gán ô này", systemImage: "trash")
+                }
+            }
+        } else {
+            Button {
+                pickerSlot = SlotRef(id: slot)
+            } label: {
+                VStack(spacing: 6) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color.white.opacity(0.05))
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(
+                                Color.white.opacity(0.22),
+                                style: StrokeStyle(lineWidth: 1.6, dash: [6, 5])
+                            )
+                        Image(systemName: "plus")
+                            .font(.system(size: 22, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.8))
+                    }
+                    .aspectRatio(1, contentMode: .fit)
+
+                    Text("Trống")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.28))
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - Bảng tạm
+
+    private var historyCard: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
                 Text("Bảng tạm (\(store.items.count))")
-                Spacer()
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+
+                Spacer(minLength: 0)
+
                 if !store.items.isEmpty {
-                    Button("Xoá hết") {
-                        store.clearAll()
-                        island.sync(items: store.items)
-                        say("Đã xoá hết")
+                    Button {
+                        confirmClearAll = true
+                    } label: {
+                        Text("Xoá hết")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(accent)
                     }
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.plain)
                 }
+            }
+            .padding(.horizontal, 4)
+            .padding(.bottom, 10)
+
+            VStack(spacing: 0) {
+                if store.items.isEmpty {
+                    emptyHistory
+                } else {
+                    let visible = Array(store.items.prefix(60))
+                    ForEach(Array(visible.indices), id: \.self) { index in
+                        historyRow(visible[index])
+
+                        if index < visible.count - 1 {
+                            Rectangle()
+                                .fill(Color.white.opacity(0.06))
+                                .frame(height: 1)
+                                .padding(.leading, 60)
+                        }
+                    }
+
+                    if store.items.count > visible.count {
+                        Text("Còn \(store.items.count - visible.count) mục nữa")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.white.opacity(0.35))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                    }
+                }
+            }
+            .background(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(Color.white.opacity(0.05))
+            )
+        }
+    }
+
+    private var emptyHistory: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "doc.on.clipboard")
+                .font(.system(size: 26, weight: .light))
+                .foregroundStyle(.white.opacity(0.25))
+            Text("Chưa có gì trong bảng tạm")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.white.opacity(0.7))
+            Text("Copy một đoạn chữ hoặc một ảnh ở ứng dụng khác rồi quay lại đây.")
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.38))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 28)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 28)
+    }
+
+    private func historyRow(_ item: ClipEntry) -> some View {
+        HStack(spacing: 12) {
+            thumbnail(item)
+                .frame(width: 34, height: 34)
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.isImage ? "Ảnh" : item.preview)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+
+                Text(item.createdAt.formatted(.relative(presentation: .named)))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.4))
+            }
+
+            Spacer(minLength: 8)
+
+            Button {
+                copyItem(item)
+            } label: {
+                Image(systemName: "doc.on.doc")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            copyItem(item)
+        }
+        .contextMenu {
+            Button {
+                copyItem(item)
+            } label: {
+                Label("Sao chép lại", systemImage: "doc.on.doc")
+            }
+            Button(role: .destructive) {
+                store.delete(item)
+                island.sync(items: store.items)
+            } label: {
+                Label("Xoá mục này", systemImage: "trash")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func thumbnail(_ item: ClipEntry) -> some View {
+        if item.isImage, let image = store.image(for: item) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+        } else if item.isImage {
+            ZStack {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color(hex: 0x1F6FEB).opacity(0.22))
+                Image(systemName: "photo")
+                    .font(.system(size: 15))
+                    .foregroundStyle(accent)
+            }
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color(hex: 0x2AA198).opacity(0.18))
+                Image(systemName: "text.alignleft")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color(hex: 0x4FD1C5))
             }
         }
     }
 
     // MARK: - Actions
 
+    private func toggleMaster() {
+        let next = !masterEnabled
+        masterEnabled = next
+        ClipCoordinator.shared.setEnabled(next)
+
+        if next {
+            island.setEnabled(true)
+            island.sync(items: store.items)
+            say("Đã bật ClipDynamic")
+        } else {
+            say("Đã tắt ClipDynamic")
+        }
+    }
+
+    private func openShortcut(_ target: ShortcutTarget) {
+        ShortcutStore.shared.open(target) { ok in
+            if !ok {
+                say("Không mở được \(target.title) — nhấn giữ ô để đổi ứng dụng")
+            }
+        }
+    }
+
+    private func copyItem(_ item: ClipEntry) {
+        if store.copyToPasteboard(item) {
+            island.markCopied(item.id)
+            keepAlive.flashCopied(preview: item.isImage ? "Ảnh" : item.preview)
+            say("Đã sao chép lại")
+        } else {
+            say("Mục này không còn đọc được")
+        }
+    }
+
     /// Nút sao chép trên đảo động mở app bằng clipdynamic://copy?id=…&p=…
-    /// Copy chạy trong process của app nên chắc chắn ghi được vào bộ nhớ tạm.
     private func copyFromURL(_ url: URL) {
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let id = query.first(where: { $0.name == "id" })?.value
@@ -392,7 +532,7 @@ struct ContentView: View {
         }
 
         guard let entry else {
-            say("Mục này không còn trong bảng tạm — mở danh sách để chọn mục khác")
+            say("Mục này không còn trong bảng tạm — chọn mục khác trong danh sách")
             island.sync(items: store.items)
             return
         }
@@ -406,112 +546,13 @@ struct ContentView: View {
         }
     }
 
-    private func pasteNow() {
-        let before = store.items.count
-        PasteboardWatcher.shared.capturePendingNow()
-        island.sync(items: store.items)
-
-        if store.items.count > before {
-            say("Đã lưu nội dung vừa copy")
-        } else if PasteboardWatcher.shared.needsPastePermission {
-            say("iOS chưa cho đọc — chọn “Cho phép dán”, hoặc bật Dán từ ứng dụng khác trong Cài đặt")
-        } else {
-            say("Bộ nhớ tạm không có gì mới")
-        }
-    }
-
-    // MARK: - Toast (giờ do Notifier vẽ banner trên cùng)
-
     private func say(_ text: String) {
         Notifier.shared.info(text)
     }
 }
 
-// MARK: - Row
+// MARK: - Ref cho sheet
 
-struct ClipRowView: View {
-    let entry: ClipEntry
-    var onCopy: () -> Void = {}
-
-    var body: some View {
-        HStack(spacing: 12) {
-            if entry.isImage {
-                Image(systemName: "photo")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.blue)
-                    .frame(width: 26, height: 26)
-            } else {
-                Image(systemName: "text.alignleft")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.teal)
-                    .frame(width: 26, height: 26)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.preview)
-                    .font(.subheadline)
-                    .lineLimit(2)
-                Text(entry.createdAt.formatted(.relative(presentation: .named)))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer(minLength: 0)
-
-            Button(action: onCopy) {
-                Image(systemName: "doc.on.doc")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.teal)
-                    .frame(width: 30, height: 28)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-        }
-        .padding(.vertical, 2)
-    }
-}
-
-// MARK: - Sheet 1/4 màn hình
-
-struct ClipListSheet: View {
-    @EnvironmentObject private var store: ClipStorage
-    @EnvironmentObject private var island: IslandManager
-
-    var onCopied: (String) -> Void
-    var onClose: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if store.items.isEmpty {
-                    Text("Chưa có gì. Copy trước đã.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(store.items) { item in
-                        ClipRowView(entry: item) {
-                            onCopied(store.copyToPasteboard(item) ? "Đã copy lại" : "Mục này không còn đọc được")
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            onCopied(store.copyToPasteboard(item) ? "Đã copy lại" : "Mục này không còn đọc được")
-                        }
-                    }
-                    .onDelete { offsets in
-                        offsets.map { store.items[$0] }.forEach { store.delete($0) }
-                        island.sync(items: store.items)
-                    }
-                }
-            }
-            .listStyle(.plain)
-            .navigationTitle("Bảng tạm")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Xong", action: onClose)
-                        .font(.footnote.weight(.semibold))
-                }
-            }
-        }
-    }
+private struct SlotRef: Identifiable {
+    let id: Int
 }

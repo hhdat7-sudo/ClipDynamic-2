@@ -1,6 +1,38 @@
-# ClipDynamic — bảng tạm + Dynamic Island (bản 1.9)
+# ClipDynamic — bảng tạm + Dynamic Island (bản 1.10)
 
 App nhẹ (không thư viện ngoài, không CoreData), lưu mọi thứ bạn copy và hiện trên đảo động.
+
+---
+
+## 0. Bản 1.10 — thiết kế lại màn hình theo ý bạn
+
+**Ba thay đổi bạn yêu cầu:**
+
+1. **Hàng ô vuông `[+]` ở trên → lối tắt mở ứng dụng tuỳ thích.**
+   - Chạm ô có dấu `＋` → mở bảng chọn: 33 ứng dụng có sẵn (Zalo, Messenger, TikTok, Telegram,
+     Shopee, Grab, Ảnh, Ghi chú, Tệp, Phím tắt…) hoặc tự nhập **URL scheme** của app bất kỳ.
+   - Muốn mở app nào không có scheme? Tạo một **Phím tắt** có hành động "Mở ứng dụng" rồi gán tên
+     phím tắt đó — cách này chắc ăn cho mọi app.
+   - Đã gán rồi: chạm là mở thẳng app đó. **Nhấn giữ** ô để đổi hoặc bỏ gán.
+   - Đổi 4 ô / 8 ô trong Cài đặt.
+2. **Bên dưới là lịch sử bảng tạm** — gọn hơn, mỗi dòng có ảnh thu nhỏ (34×34), nội dung xem trước
+   và giờ lưu. Chạm dòng hoặc nút `⧉` để copy lại. Đảo động vẫn giữ 3 mục mới nhất.
+3. **Nút cài đặt ở góc trên TRÁI** — mọi tuỳ chọn dồn vào trong:
+   - Công tắc tổng (bật/tắt toàn bộ ClipDynamic).
+   - Khối **Trạng thái**: đảo động / PiP / thông báo / quyền dán — mỗi cái một chấm màu,
+     kèm câu giải thích đang ổn hay đang bị chặn.
+   - **Quyền**: mở Cài đặt hệ thống, xin quyền thông báo, lưu nội dung đang chờ.
+   - **Chạy nền**: công tắc PiP.
+   - **Bộ nhớ tạm**: số mục, tự xoá 24 giờ / 7 ngày / không xoá, nút "Dán nội dung vừa copy",
+     xoá toàn bộ.
+   - **Ô lối tắt**: 4 ô / 8 ô, số ô đã gán, bỏ gán tất cả.
+   - **Về ClipDynamic**: phiên bản, máy có hỗ trợ đảo động không.
+
+Góc trên phải giữ nút `⚡` làm công tắc nhanh (bật/tắt không cần vào Cài đặt).
+
+**Thêm file:** `ShortcutLauncher.swift` (model + danh sách app + lưu trữ), `SettingsView.swift`
+(Cài đặt + màn hình gán ô). `Info.plist` thêm `LSApplicationQueriesSchemes` để iOS cho phép hỏi
+"app này có cài không" — thiếu phần này thì nút lối tắt im lặng không mở.
 
 ---
 

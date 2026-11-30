@@ -33,6 +33,42 @@
     </array>
     <key>LSRequiresIPhoneOS</key>
     <true/>
+    <key>LSApplicationQueriesSchemes</key>
+    <array>
+        <string>zalo</string>
+        <string>fb</string>
+        <string>fb-messenger</string>
+        <string>instagram</string>
+        <string>snssdk1128</string>
+        <string>tg</string>
+        <string>youtube</string>
+        <string>googlegmail</string>
+        <string>googlechrome</string>
+        <string>photos-redirect</string>
+        <string>mobilenotes</string>
+        <string>shareddocuments</string>
+        <string>spotify</string>
+        <string>music</string>
+        <string>maps</string>
+        <string>comgooglemaps</string>
+        <string>whatsapp</string>
+        <string>viber</string>
+        <string>line</string>
+        <string>weixin</string>
+        <string>shopeevn</string>
+        <string>lazada</string>
+        <string>grab</string>
+        <string>discord</string>
+        <string>twitter</string>
+        <string>barcelona</string>
+        <string>linkedin</string>
+        <string>nflx</string>
+        <string>googledrive</string>
+        <string>ms-outlook</string>
+        <string>shortcuts</string>
+        <string>sms</string>
+        <string>clipdynamic</string>
+    </array>
     <key>NSSupportsLiveActivities</key>
     <true/>
     <key>NSSupportsLiveActivitiesFrequentUpdates</key>
