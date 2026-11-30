@@ -1,18 +1,21 @@
-// ImageViewer.swift
-// Xem ảnh trong bảng tạm ở dạng phóng to — bản 1.12
+// ImageViewer.swift — bản 1.13
 //
-// Thay đổi so với 1.11:
-//   • Hai nút (X) và (copy) định vị bằng safeAreaInsets.top — không còn chồng lấn
-//     Dynamic Island, tai thỏ hay bất kỳ kiểu status bar nào.
-//   • fittedSize tính trong vùng nội dung thực (loại trừ vùng nút và vùng gợi ý)
-//     nên ảnh không bị khuất phía sau nút điều khiển.
-//   • Hint text dùng safeAreaInsets.bottom để không bị home indicator che.
-//   • Không thay đổi kiểu dáng, màu sắc hay logic của bất kỳ thành phần nào.
+// Logic layout:
+//   1. Nền đen toàn màn hình (ignoresSafeArea) — chạm ngoài ảnh = đóng.
+//   2. Hai nút (X) và (copy) float phía trên ảnh, luôn dưới status bar / Dynamic Island.
+//      Vị trí top = safeAreaInsets.top + 10pt gap — không bao giờ chồng lấn.
+//   3. Ảnh scale tối đa trong vùng an toàn:
+//      • availH = screenH - (buttonTop + buttonSize + 12) - (bottomInset + hintH + 12)
+//      • availW = screenW - 32 (padding trái phải)
+//      Nhờ vậy ảnh không chui dưới nút và không bị hint text che.
+//   4. Ảnh được đặt trong VStack với Spacer để tự căn giữa trong vùng an toàn đó,
+//      không cần offset thủ công.
+//   5. Hai nút nằm TRÊN ảnh (overlay .topLeading / .topTrailing trên toàn ZStack),
+//      khoảng cách top đúng bằng safeAreaInsets.top + gap.
 
 import SwiftUI
 import UIKit
 
-/// Gói ảnh đang xem to (Identifiable để dùng với state/overlay).
 struct ViewerItem: Identifiable {
     let id: String
     let image: UIImage
@@ -27,65 +30,79 @@ struct ImageViewerOverlay: View {
     @State private var appeared = false
     @State private var copiedFlash = false
 
-    // Kích thước nút — dùng để tính vùng dự phòng phía trên
-    private let buttonSize: CGFloat = 38
-    // Khoảng cách giữa đáy safe area và mép trên nút (giống padding ngang 10pt)
-    private let buttonTopGap: CGFloat = 10
-    // Chiều cao hint text + padding dưới của nó
-    private let hintReserved: CGFloat = 50
+    private let buttonSize: CGFloat  = 38
+    private let buttonGap: CGFloat   = 10   // gap giữa đáy safe area và mép trên nút
+    private let imagePadH: CGFloat   = 16   // padding trái + phải cho ảnh
+    private let hintHeight: CGFloat  = 36   // chiều cao hint capsule
+    private let hintGap: CGFloat     = 12   // gap giữa đáy ảnh và hint
 
     var body: some View {
         GeometryReader { geo in
             let topInset    = geo.safeAreaInsets.top
-            let bottomInset = geo.safeAreaInsets.bottom
+            let bottomInset = max(geo.safeAreaInsets.bottom, 8)
 
-            // Vị trí mép trên của nút (tính từ đỉnh màn hình tuyệt đối)
-            let buttonTop   = topInset + buttonTopGap
+            // Vị trí mép trên nút (tuyệt đối từ đỉnh màn hình)
+            let buttonTop   = topInset + buttonGap
 
-            // Vùng ảnh: loại bỏ vùng nút phía trên và vùng hint phía dưới
-            let reservedTop    = buttonTop + buttonSize + 8
-            let reservedBottom = max(bottomInset, 20) + hintReserved
-            let availW = geo.size.width
-            let availH = max(geo.size.height - reservedTop - reservedBottom, 100)
+            // Vùng ảnh: bắt đầu dưới nút, kết thúc trên hint
+            let topClear    = buttonTop + buttonSize + 12
+            let bottomClear = bottomInset + hintHeight + hintGap + 12
+            let availW      = geo.size.width - imagePadH * 2
+            let availH      = max(geo.size.height - topClear - bottomClear, 60)
 
-            ZStack {
-                // Nền đen — chạm vào đây là quay lại danh sách
+            let fitted = fittedSize(availW: availW, availH: availH)
+
+            ZStack(alignment: .top) {
+
+                // ── Nền đen — chạm = đóng ──────────────────────────────
                 Color.black
                     .opacity(appeared ? 0.97 : 0)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
                     .onTapGesture { close() }
 
-                // Ảnh nằm trong vùng nội dung an toàn (dưới nút, trên hint)
-                // Offset dịch ảnh xuống để căn giữa trong vùng nội dung thực
-                let fitted = fittedSize(availW: availW, availH: availH)
-                let verticalOffset = (reservedTop - reservedBottom) / 2
+                // ── Ảnh căn giữa trong vùng an toàn ───────────────────
+                VStack(spacing: 0) {
+                    Spacer().frame(height: topClear)
 
-                Image(uiImage: item.image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: fitted.width, height: fitted.height)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .scaleEffect(appeared ? 1 : 0.92)
-                    .opacity(appeared ? 1 : 0)
-                    .offset(y: verticalOffset)
-                    // Chạm vào ảnh thì không đóng (chỉ nền mới đóng)
-                    .onTapGesture { }
-                    .accessibilityLabel("Ảnh đang xem to")
-            }
-            // Nút X — góc trên trái, nằm dưới safe area
-            .overlay(alignment: .topLeading) {
-                circleButton(
-                    icon: "xmark",
-                    tint: .white,
-                    background: Color.white.opacity(0.14)
-                ) {
-                    close()
+                    Image(uiImage: item.image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: fitted.width, height: fitted.height)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .scaleEffect(appeared ? 1 : 0.92)
+                        .opacity(appeared ? 1 : 0)
+                        .onTapGesture { }          // ảnh không đóng
+                        .accessibilityLabel("Ảnh đang xem to")
+
+                    Spacer()
                 }
-                .padding(.leading, 18)
-                .padding(.top, buttonTop)
+                .frame(width: geo.size.width, height: geo.size.height)
+                .allowsHitTesting(false)           // để nền bắt tap ngoài ảnh
+
+                // ── Ảnh vùng hit riêng (chặn tap đúng khung ảnh) ──────
+                VStack(spacing: 0) {
+                    Spacer().frame(height: topClear)
+
+                    Color.clear
+                        .frame(width: fitted.width, height: fitted.height)
+                        .contentShape(Rectangle())
+                        .onTapGesture { }          // nuốt tap — không lan ra nền
+
+                    Spacer()
+                }
+                .frame(width: geo.size.width, height: geo.size.height)
             }
-            // Nút copy — góc trên phải, cùng hàng với nút X
+
+            // ── Nút X — góc trên trái, dưới status bar ─────────────────
+            .overlay(alignment: .topLeading) {
+                circleButton(icon: "xmark", tint: .white,
+                             background: Color.white.opacity(0.14)) { close() }
+                    .padding(.leading, 18)
+                    .padding(.top, buttonTop)
+            }
+
+            // ── Nút copy — góc trên phải, cùng hàng nút X ──────────────
             .overlay(alignment: .topTrailing) {
                 circleButton(
                     icon: copiedFlash ? "checkmark" : "doc.on.doc",
@@ -102,17 +119,16 @@ struct ImageViewerOverlay: View {
                 .padding(.trailing, 18)
                 .padding(.top, buttonTop)
             }
-            // Hint text — phía dưới, tránh home indicator
+
+            // ── Hint text — phía dưới, trên home indicator ──────────────
             .overlay(alignment: .bottom) {
                 Text(copiedFlash ? "Sao chép thành công" : "Chạm ra ngoài ảnh để quay lại")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(copiedFlash ? Color(hex: 0x31D158) : .white.opacity(0.55))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(
-                        Capsule().fill(Color.white.opacity(0.10))
-                    )
-                    .padding(.bottom, max(bottomInset, 20) + 10)
+                    .background(Capsule().fill(Color.white.opacity(0.10)))
+                    .padding(.bottom, bottomInset + hintGap)
                     .animation(.easeOut(duration: 0.2), value: copiedFlash)
             }
         }
@@ -122,24 +138,19 @@ struct ImageViewerOverlay: View {
         }
     }
 
-    /// Tính kích thước ảnh vừa khung nội dung (vùng đã trừ nút và hint) mà giữ đúng tỉ lệ gốc.
+    // Tính frame ảnh vừa khít vùng available, giữ đúng tỉ lệ gốc
     private func fittedSize(availW: CGFloat, availH: CGFloat) -> CGSize {
         let imgW = item.image.size.width
         let imgH = item.image.size.height
-
         guard availW > 0, availH > 0, imgW > 0, imgH > 0 else {
             return CGSize(width: availW, height: availH)
         }
-
-        let imageRatio     = imgW / imgH
-        let containerRatio = availW / availH
-
-        if imageRatio > containerRatio {
-            // Ảnh rộng hơn → giới hạn theo chiều ngang
-            return CGSize(width: availW, height: availW / imageRatio)
+        let ratio     = imgW / imgH
+        let contRatio = availW / availH
+        if ratio > contRatio {
+            return CGSize(width: availW, height: availW / ratio)
         } else {
-            // Ảnh cao hơn → giới hạn theo chiều dọc
-            return CGSize(width: availH * imageRatio, height: availH)
+            return CGSize(width: availH * ratio, height: availH)
         }
     }
 
@@ -162,8 +173,6 @@ struct ImageViewerOverlay: View {
 
     private func close() {
         withAnimation(.easeIn(duration: 0.16)) { appeared = false }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-            onClose()
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { onClose() }
     }
 }
