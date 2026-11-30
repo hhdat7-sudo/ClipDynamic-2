@@ -39,16 +39,9 @@ struct ImageViewerOverlay: View {
             // Kích thước khung 3:5, vừa màn hình (với padding ngang 24)
             let maxW = geo.size.width - 48
             let maxH = geo.size.height - buttonTop - 38 - 16 - bottomInset - 60
-            // Chọn chiều giới hạn
-            let frameW: CGFloat
-            let frameH: CGFloat
-            if maxW / frameRatio <= maxH {
-                frameW = maxW
-                frameH = maxW / frameRatio
-            } else {
-                frameH = maxH
-                frameW = maxH * frameRatio
-            }
+            let frame = frameSize(maxW: maxW, maxH: maxH)
+            let frameW = frame.width
+            let frameH = frame.height
 
             ZStack {
                 // Nền đen — chạm = đóng
@@ -111,6 +104,17 @@ struct ImageViewerOverlay: View {
         .ignoresSafeArea()
         .onAppear {
             withAnimation(.easeOut(duration: 0.22)) { appeared = true }
+        }
+    }
+
+    // Tính kích thước khung 3:5 vừa trong maxW × maxH
+    private func frameSize(maxW: CGFloat, maxH: CGFloat) -> CGSize {
+        let safeW = max(maxW, 1)
+        let safeH = max(maxH, 1)
+        if safeW / frameRatio <= safeH {
+            return CGSize(width: safeW, height: safeW / frameRatio)
+        } else {
+            return CGSize(width: safeH * frameRatio, height: safeH)
         }
     }
 
