@@ -39,6 +39,8 @@ struct ContentView: View {
     /// Số ô lối tắt hiển thị (4 hoặc 8).
     @AppStorage("shortcutCount") private var shortcutCount: Int = 4
 
+    @Environment(\.horizontalSizeClass) private var hSizeClass
+
     @State private var showSettings = false
     @State private var pickerSlot: SlotRef?
     @State private var confirmClearAll = false
@@ -71,7 +73,7 @@ struct ContentView: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.top, 2)
-                        .padding(.bottom, 34)
+                        .padding(.bottom, 44)
                     }
                     .onChange(of: scrollToHistory) { _, go in
                         guard go else { return }
@@ -209,7 +211,7 @@ struct ContentView: View {
             .accessibilityLabel(masterEnabled ? "Tắt ClipDynamic" : "Bật ClipDynamic")
         }
         .padding(.horizontal, 16)
-        .padding(.top, 6)
+        .padding(.top, 4)
         .padding(.bottom, 12)
     }
 
@@ -277,7 +279,11 @@ struct ContentView: View {
     }
 
     private var shortcutColumns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 14), count: 4)
+        // iPhone: 4 cột cố định; iPad (regular width): adaptive để tận dụng màn rộng
+        if hSizeClass == .regular {
+            return Array(repeating: GridItem(.adaptive(minimum: 72, maximum: 100), spacing: 14), count: 4)
+        }
+        return Array(repeating: GridItem(.flexible(), spacing: 14), count: 4)
     }
 
     @ViewBuilder
@@ -301,7 +307,7 @@ struct ContentView: View {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
                         Text(target.emoji)
-                            .font(.system(size: 25))
+                            .font(.system(size: hSizeClass == .regular ? 30 : 25))
                     }
                     .aspectRatio(1, contentMode: .fit)
 
