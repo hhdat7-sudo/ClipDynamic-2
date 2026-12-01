@@ -24,8 +24,6 @@
 		A100000000000000000000D5 /* ShortcutLauncher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000CF /* ShortcutLauncher.swift */; };
 		A100000000000000000000D6 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000D4 /* SettingsView.swift */; };
 		A100000000000000000000F8 /* ImageViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000F7 /* ImageViewer.swift */; };
-		A100000000000000000000FA /* HistoryRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000F9 /* HistoryRowView.swift */; };
-		A100000000000000000000FC /* TrashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000FB /* TrashView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -71,8 +69,6 @@
 		A100000000000000000000CF /* ShortcutLauncher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutLauncher.swift; sourceTree = "<group>"; };
 		A100000000000000000000D4 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		A100000000000000000000F7 /* ImageViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageViewer.swift; sourceTree = "<group>"; };
-		A100000000000000000000F9 /* HistoryRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryRowView.swift; sourceTree = "<group>"; };
-		A100000000000000000000FB /* TrashView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrashView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -108,8 +104,6 @@
 				A100000000000000000000CF /* ShortcutLauncher.swift */,
 				A100000000000000000000D4 /* SettingsView.swift */,
 				A100000000000000000000F7 /* ImageViewer.swift */,
-				A100000000000000000000F9 /* HistoryRowView.swift */,
-				A100000000000000000000FB /* TrashView.swift */,
 				A100000000000000000000BB /* Assets.xcassets */,
 				A100000000000000000000B4 /* Info.plist */,
 			);
@@ -246,8 +240,6 @@
 				A100000000000000000000D5 /* ShortcutLauncher.swift in Sources */,
 				A100000000000000000000D6 /* SettingsView.swift in Sources */,
 				A100000000000000000000F8 /* ImageViewer.swift in Sources */,
-				A100000000000000000000FA /* HistoryRowView.swift in Sources */,
-				A100000000000000000000FC /* TrashView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

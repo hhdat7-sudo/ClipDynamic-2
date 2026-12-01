@@ -42,7 +42,6 @@ struct ContentView: View {
     @Environment(\.horizontalSizeClass) private var hSizeClass
 
     @State private var showSettings = false
-    @State private var showTrash = false
     @State private var pickerSlot: SlotRef?
     @State private var confirmClearAll = false
     @State private var scrollToHistory = false
@@ -105,10 +104,6 @@ struct ContentView: View {
         }
         .sheet(item: $pickerSlot) { ref in
             ShortcutPickerView(slot: ref.id)
-        }
-        .sheet(isPresented: $showTrash) {
-            TrashView()
-                .environmentObject(store)
         }
         .confirmationDialog("Xoá toàn bộ bảng tạm?", isPresented: $confirmClearAll, titleVisibility: .visible) {
             Button("Xoá hết", role: .destructive) {
@@ -375,29 +370,6 @@ struct ContentView: View {
 
                 Spacer(minLength: 0)
 
-                // Nút thùng rác
-                Button {
-                    showTrash = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 12, weight: .medium))
-                        if store.trashedItems.count > 0 {
-                            Text("\(store.trashedItems.count)")
-                                .font(.system(size: 11, weight: .semibold))
-                        }
-                    }
-                    .foregroundStyle(store.trashedItems.isEmpty
-                        ? Color.white.opacity(0.3)
-                        : Color(hex: 0xFF6B6B))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        Capsule().fill(Color.white.opacity(0.07))
-                    )
-                }
-                .buttonStyle(.plain)
-
                 if !store.items.isEmpty {
                     Button {
                         confirmClearAll = true
@@ -417,20 +389,10 @@ struct ContentView: View {
                     emptyHistory
                 } else {
                     let visible = Array(store.items.prefix(60))
-                    ForEach(visible) { item in
-                        let isLast = item.id == visible.last?.id
-                        HistoryRowView(
-                            item: item,
-                            flashID: flashID,
-                            onCopy: { copyItem(item) },
-                            onDelete: {
-                                store.delete(item)
-                                island.sync(items: store.items)
-                            },
-                            onTapThumbnail: { tapThumbnail(item) }
-                        )
+                    ForEach(Array(visible.indices), id: \.self) { index in
+                        historyRow(visible[index])
 
-                        if !isLast {
+                        if index < visible.count - 1 {
                             Rectangle()
                                 .fill(Color.white.opacity(0.06))
                                 .frame(height: 1)
@@ -472,10 +434,112 @@ struct ContentView: View {
         .padding(.vertical, 28)
     }
 
-    // historyRow đã được thay bằng HistoryRowView (struct riêng cuối file)
+    private func historyRow(_ item: ClipEntry) -> some View {
+        let flashing = flashID == item.id
+
+        return HStack(spacing: 12) {
+            thumbnail(item, entry: item)
+                .frame(width: 42, height: 42)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .highPriorityGesture(
+                    TapGesture().onEnded { tapThumbnail(item) }
+                )
+                .accessibilityLabel(item.isImage ? "Xem ảnh to" : "Sao chép nội dung")
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.isImage ? "Ảnh — chạm ảnh để xem to" : item.preview)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+
+                Text(item.createdAt.formatted(.relative(presentation: .named)))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.4))
+            }
+
+            Spacer(minLength: 8)
+
+            Button {
+                copyItem(item)
+            } label: {
+                Image(systemName: flashing ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(flashing ? Color.green : accent)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.green.opacity(flashing ? 0.18 : 0))
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            copyItem(item)
+        }
+        .contextMenu {
+            if item.isImage {
+                Button {
+                    tapThumbnail(item)
+                } label: {
+                    Label("Xem ảnh to", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+            }
+            Button {
+                copyItem(item)
+            } label: {
+                Label("Sao chép lại", systemImage: "doc.on.doc")
+            }
+            Button(role: .destructive) {
+                store.delete(item)
+                island.sync(items: store.items)
+            } label: {
+                Label("Xoá mục này", systemImage: "trash")
+            }
+        }
+    }
 
     @ViewBuilder
-    // thumbnail đã chuyển vào HistoryRowView.thumbnailView
+    private func thumbnail(_ item: ClipEntry, entry: ClipEntry) -> some View {
+        if item.isImage, let image = store.image(for: item) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                )
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(3)
+                        .background(Circle().fill(Color.black.opacity(0.55)))
+                        .padding(3)
+                }
+        } else if item.isImage {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(hex: 0x1F6FEB).opacity(0.22))
+                Image(systemName: "photo")
+                    .font(.system(size: 15))
+                    .foregroundStyle(accent)
+            }
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(hex: 0x2AA198).opacity(0.18))
+                Image(systemName: "text.alignleft")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color(hex: 0x4FD1C5))
+            }
+        }
+    }
 
     // MARK: - Actions
 
@@ -530,10 +594,8 @@ struct ContentView: View {
 
     private func copyItem(_ item: ClipEntry) {
         if store.copyToPasteboard(item) {
-            store.promoteToTop(item)   // đưa lên đầu, không tạo bản sao
             island.markCopied(item.id)
-            island.sync(items: store.items)
-            flash(store.items.first?.id ?? item.id)   // flash mục vừa lên đầu
+            flash(item.id)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             Notifier.shared.copied(detail: item.isImage ? "Ảnh" : item.preview)
         } else {
