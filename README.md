@@ -1,42 +1,4 @@
-## 0. Bản 1.12 — vuốt để xoá + Thùng rác + copy là nhảy lên đầu
-
-**Ba việc bạn yêu cầu:**
-
-1. **Vuốt sang trái trên một dòng trong bảng tạm** (giống kiểu iOS):
-   - **Vuốt nhẹ** → dòng trượt sang trái, **lộ ra nút 🗑 đỏ** ("Xoá"). Bấm nút đó là xoá.
-   - **Vuốt mạnh qua trái** (quá ~150pt) → **xoá luôn** dòng đó, có rung thông báo.
-   - Dòng đang mở thì chạm vào dòng là **đóng lại**, không copy (đúng thói quen iOS).
-   - Vuốt dọc vẫn cuộn danh sách bình thường (cử chỉ ngang mới tính là vuốt xoá).
-2. **Thùng rác** — cuối thẻ bảng tạm có dòng **"Thùng rác (số)"**:
-   - Mục bị xoá **không mất ngay**, nằm trong thùng rác, **file ảnh vẫn còn**.
-   - Mỗi mục có **↺ khôi phục** (đưa lên đầu bảng tạm) và **🗑 xoá vĩnh viễn** (có hỏi lại).
-   - Nút **"Xoá hết"** trong thùng rác cũng hỏi xác nhận trước khi xoá hẳn.
-   - Nút **"Xoá hết"** ở bảng tạm giờ **hỏi xác nhận** và **chuyển vào thùng rác** (khôi phục được),
-     không xoá thẳng như trước.
-3. **Sửa lỗi copy mục cũ bị lặp / không nhảy lên đầu.** Trước đây chạm "def" ở vị trí số 3 thì nó
-   đứng yên ở số 3. Giờ chạm sao chép mục nào là mục đó **nhảy lên đầu danh sách**, **vị trí cũ bị bỏ**
-   — không còn hai dòng cùng nội dung. Cùng lúc: mốc thời gian cập nhật thành "vừa xong",
-   đảo động sắp xếp lại theo, banner xanh "Sao chép thành công" vẫn hiện như cũ.
-   (Nếu trong danh sách đã có sẵn bản trùng nội dung, bản trùng cũng bị gộp luôn.)
-
-**File thay đổi trong bản này**
-
-| File | Việc |
-|---|---|
-| `ClipStorage.swift` | Thêm `TrashEntry` + `trash.json`; `moveToTrash` / `restore` / `deletePermanently` / `emptyTrash`; `clearAll` chuyển vào thùng rác; thêm `promote()` — copy là đưa lên đầu + gộp bản trùng |
-| `ContentView.swift` | Dòng `ClipRowView` vuốt-xoá; dòng "Thùng rác" cuối thẻ; màn hình `TrashView`; hộp thoại xác nhận "Xoá hết"; copy có animation nhảy lên đầu |
-| `project.pbxproj` | Version 1.12 (build 12) |
-
-**Không thêm file mới** → `project.pbxproj` không phải sửa reference, không có rủi ro thiếu Sources.
-
-**Nói thật như cũ:** máy mình không có Xcode nên **không build ra .ipa** được, mình chỉ kiểm tra
-tĩnh (cân bằng ngoặc, mọi type/hàm dùng chéo đều tồn tại, `project.pbxproj` vẫn trỏ đúng 12 file,
-`Info.plist` đọc hợp lệ). Build bằng GitHub Actions: đẩy repo lên → **Actions** → *Build unsigned IPA*
-→ **Run workflow**.
-
----
-
-## 0a. Bản 1.11 — bỏ PiP, ảnh thu nhỏ xem to, chọn mọi ứng dụng
+## 0. Bản 1.11 — bỏ PiP, ảnh thu nhỏ xem to, chọn mọi ứng dụng
 
 **Năm thay đổi bạn yêu cầu:**
 
@@ -87,7 +49,7 @@ thường lệ: đẩy repo lên → tab **Actions** → *Build unsigned IPA* �
 
 ---
 
-# ClipDynamic — bảng tạm + Dynamic Island (bản 1.12)
+# ClipDynamic — bảng tạm + Dynamic Island (bản 1.11)
 
 App nhẹ (không thư viện ngoài, không CoreData), lưu mọi thứ bạn copy và hiện trên đảo động.
 

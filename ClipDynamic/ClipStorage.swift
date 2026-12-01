@@ -19,31 +19,6 @@ enum CaptureOutcome {
     case unreadable   // có nội dung nhưng iOS chưa cho đọc (chưa bấm "Cho phép dán")
 }
 
-/// Một mục đã bị xoá khỏi bảng tạm — nằm trong Thùng rác, khôi phục lại được.
-/// File ảnh KHÔNG bị xoá khi chuyển vào đây; chỉ xoá khi xoá vĩnh viễn / dọn thùng rác.
-struct TrashEntry: Codable, Identifiable, Hashable {
-    var id: String
-    var kind: String
-    var text: String?
-    var fileName: String?
-    var sha: String
-    var createdAt: Date
-    var deletedAt: Date
-
-    var isImage: Bool { kind == "image" }
-
-    var preview: String {
-        if isImage { return "Ảnh" }
-        let t = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let one = t.replacingOccurrences(of: "\n", with: " ")
-        return one.count > 64 ? String(one.prefix(64)) + "…" : one
-    }
-
-    var asEntry: ClipEntry {
-        ClipEntry(id: id, kind: kind, text: text, fileName: fileName, sha: sha, createdAt: createdAt)
-    }
-}
-
 @MainActor
 final class ClipStorage: ObservableObject {
 
@@ -51,9 +26,8 @@ final class ClipStorage: ObservableObject {
 
     /// Mới nhất ở index 0
     @Published private(set) var items: [ClipEntry] = []
-
-    /// Thùng rác — mục đã xoá, khôi phục được (mới nhất ở index 0)
-    @Published private(set) var trash: [TrashEntry] = []
+    /// Thùng rác — mục bị xoá, giữ 30 ngày rồi tự dọn
+    @Published private(set) var trashedItems: [ClipEntry] = []
 
     private let fm = FileManager.default
 
@@ -61,25 +35,22 @@ final class ClipStorage: ObservableObject {
         fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
     private var imgDir: URL { root.appendingPathComponent("img", isDirectory: true) }
-    private var fileURL: URL { root.appendingPathComponent("clips.json") }
+    private var fileURL: URL  { root.appendingPathComponent("clips.json") }
     private var trashURL: URL { root.appendingPathComponent("trash.json") }
 
     private init() {
         try? fm.createDirectory(at: imgDir, withIntermediateDirectories: true)
         load()
+        loadTrash()
+        purgeExpiredTrash()
     }
 
     // MARK: - Load / Save
 
     private func load() {
-        if let data = try? Data(contentsOf: fileURL),
-           let list = try? JSONDecoder().decode([ClipEntry].self, from: data) {
-            items = list
-        }
-        if let data = try? Data(contentsOf: trashURL),
-           let list = try? JSONDecoder().decode([TrashEntry].self, from: data) {
-            trash = list
-        }
+        guard let data = try? Data(contentsOf: fileURL),
+              let list = try? JSONDecoder().decode([ClipEntry].self, from: data) else { return }
+        items = list
     }
 
     private func persist() {
@@ -87,8 +58,14 @@ final class ClipStorage: ObservableObject {
         try? data.write(to: fileURL, options: .atomic)
     }
 
+    private func loadTrash() {
+        guard let data = try? Data(contentsOf: trashURL),
+              let list = try? JSONDecoder().decode([ClipEntry].self, from: data) else { return }
+        trashedItems = list
+    }
+
     private func persistTrash() {
-        guard let data = try? JSONEncoder().encode(trash) else { return }
+        guard let data = try? JSONEncoder().encode(trashedItems) else { return }
         try? data.write(to: trashURL, options: .atomic)
     }
 
@@ -209,123 +186,68 @@ final class ClipStorage: ObservableObject {
         persist()
     }
 
-    // MARK: - Xoá thủ công -> Thùng rác
+    // MARK: - Xoá thủ công (chuyển vào thùng rác)
 
-    /// Xoá khỏi bảng tạm nhưng GIỮ LẠI trong thùng rác (file ảnh vẫn còn nguyên).
-    func moveToTrash(_ entry: ClipEntry) {
-        guard items.contains(where: { $0.id == entry.id }) else { return }
-
-        items.removeAll { $0.id == entry.id }
-        trash.removeAll { $0.id == entry.id }
-        trash.insert(
-            TrashEntry(
-                id: entry.id,
-                kind: entry.kind,
-                text: entry.text,
-                fileName: entry.fileName,
-                sha: entry.sha,
-                createdAt: entry.createdAt,
-                deletedAt: Date()
-            ),
-            at: 0
-        )
-        persist()
-        persistTrash()
-    }
-
-    /// Tên cũ — nay hiểu là "chuyển vào thùng rác", không mất dữ liệu.
     func delete(_ entry: ClipEntry) {
-        moveToTrash(entry)
-    }
-
-    /// Khôi phục 1 mục từ thùng rác lên ĐẦU bảng tạm.
-    @discardableResult
-    func restore(_ t: TrashEntry) -> Bool {
-        guard trash.contains(where: { $0.id == t.id }) else { return false }
-
-        trash.removeAll { $0.id == t.id }
-
-        var kept = t.asEntry
-        kept.createdAt = Date()
-
-        var rebuilt: [ClipEntry] = [kept]
-        for e in items where e.id != kept.id {
-            if e.sha == kept.sha {
-                // Đã có bản trùng trong bảng tạm -> bỏ bản cũ cho khỏi lặp
-                if e.fileName != kept.fileName { removeImageFile(e) }
-            } else {
-                rebuilt.append(e)
-            }
-        }
-        items = rebuilt
-
+        items.removeAll { $0.id == entry.id }
         persist()
-        persistTrash()
-        return true
-    }
-
-    /// Xoá vĩnh viễn 1 mục trong thùng rác (xoá luôn file ảnh).
-    func deletePermanently(_ t: TrashEntry) {
-        if let name = t.fileName {
-            try? fm.removeItem(at: imgDir.appendingPathComponent(name))
+        // Đưa vào thùng rác — không xoá file ảnh ngay
+        if !trashedItems.contains(where: { $0.id == entry.id }) {
+            trashedItems.insert(entry, at: 0)
+            persistTrash()
         }
-        trash.removeAll { $0.id == t.id }
-        persistTrash()
     }
 
-    /// Dọn sạch thùng rác (xoá luôn file ảnh).
-    func emptyTrash() {
-        for t in trash {
-            if let name = t.fileName {
-                try? fm.removeItem(at: imgDir.appendingPathComponent(name))
-            }
-        }
-        trash.removeAll()
-        persistTrash()
-    }
-
-    /// "Xoá hết" — đưa toàn bộ vào thùng rác, vẫn khôi phục được.
     func clearAll() {
-        guard !items.isEmpty else { return }
-
-        let now = Date()
-        let moved = items.map {
-            TrashEntry(
-                id: $0.id,
-                kind: $0.kind,
-                text: $0.text,
-                fileName: $0.fileName,
-                sha: $0.sha,
-                createdAt: $0.createdAt,
-                deletedAt: now
-            )
+        for e in items {
+            if !trashedItems.contains(where: { $0.id == e.id }) {
+                trashedItems.insert(e, at: 0)
+            }
         }
-        let movedIDs = Set(moved.map { $0.id })
-        trash = moved + trash.filter { !movedIDs.contains($0.id) }
         items.removeAll()
-
         persist()
         persistTrash()
     }
 
-    /// Đưa 1 mục lên ĐẦU danh sách (dùng khi người dùng sao chép lại mục cũ).
-    /// Bỏ mọi bản trùng sha để danh sách không bị lặp.
-    private func promote(_ entry: ClipEntry) {
-        guard let idx = items.firstIndex(where: { $0.id == entry.id }) else { return }
+    // MARK: - Thùng rác
 
-        var kept = items[idx]
-        kept.createdAt = Date()
+    func restoreFromTrash(_ entry: ClipEntry) {
+        trashedItems.removeAll { $0.id == entry.id }
+        persistTrash()
+        var e = entry
+        e.createdAt = Date()
+        items.insert(e, at: 0)
+        persist()
+    }
 
-        var rebuilt: [ClipEntry] = [kept]
-        for e in items where e.id != kept.id {
-            if e.sha == kept.sha {
-                if e.fileName != kept.fileName { removeImageFile(e) }
-            } else {
-                rebuilt.append(e)
-            }
-        }
+    func deleteFromTrash(_ entry: ClipEntry) {
+        removeImageFile(entry)
+        trashedItems.removeAll { $0.id == entry.id }
+        persistTrash()
+    }
 
-        items = rebuilt
+    func clearTrash() {
+        for e in trashedItems { removeImageFile(e) }
+        trashedItems.removeAll()
+        persistTrash()
+    }
+
+    private func purgeExpiredTrash() {
+        let cutoff = Date().addingTimeInterval(-30 * 86_400)
+        let expired = trashedItems.filter { $0.createdAt < cutoff }
+        guard !expired.isEmpty else { return }
+        for e in expired { removeImageFile(e) }
+        trashedItems.removeAll { $0.createdAt < cutoff }
+        persistTrash()
+    }
+
+    // MARK: - Đưa mục lên đầu (sau khi sao chép trong app)
+
+    func promoteToTop(_ entry: ClipEntry) {
+        guard let idx = items.firstIndex(where: { $0.id == entry.id }), idx != 0 else { return }
+        var e = items.remove(at: idx)
+        e.createdAt = Date()
+        items.insert(e, at: 0)
         persist()
     }
 
@@ -353,9 +275,6 @@ final class ClipStorage: ObservableObject {
 
         // Bỏ qua thay đổi do chính app gây ra
         if ok {
-            // Sao chép lại một mục cũ -> mục đó nhảy lên ĐẦU danh sách,
-            // vị trí cũ bị bỏ (không để hai dòng trùng nội dung).
-            promote(entry)
             PasteboardWatcher.shared.syncChangeCount()
         }
         return ok
