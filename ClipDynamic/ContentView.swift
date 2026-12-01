@@ -50,6 +50,10 @@ struct ContentView: View {
     @State private var flashID: String?
     /// Ảnh đang xem to
     @State private var viewer: ViewerItem?
+    /// Dòng đang mở nút xoá (sau khi vuốt sang trái)
+    @State private var openRow: String?
+    /// Sheet thùng rác
+    @State private var showTrash = false
 
     private let bg = Color(hex: 0x0A0A0B)
     private let accent = Color(hex: 0x4FC3F7)
@@ -105,15 +109,22 @@ struct ContentView: View {
         .sheet(item: $pickerSlot) { ref in
             ShortcutPickerView(slot: ref.id)
         }
+        .sheet(isPresented: $showTrash) {
+            TrashView()
+                .environmentObject(store)
+        }
         .confirmationDialog("Xoá toàn bộ bảng tạm?", isPresented: $confirmClearAll, titleVisibility: .visible) {
-            Button("Xoá hết", role: .destructive) {
-                store.clearAll()
+            Button("Xoá hết \(store.items.count) mục", role: .destructive) {
+                let n = store.items.count
+                withAnimation(.easeOut(duration: 0.25)) {
+                    store.clearAll()
+                }
                 island.sync(items: store.items)
-                say("Đã xoá hết bảng tạm")
+                say("Đã chuyển \(n) mục vào thùng rác")
             }
             Button("Huỷ", role: .cancel) { }
         } message: {
-            Text("Toàn bộ nội dung đã lưu sẽ bị xoá, kể cả ảnh.")
+            Text("Toàn bộ mục sẽ được chuyển vào Thùng rác — vẫn khôi phục được. Chỉ khi xoá hẳn trong Thùng rác thì mới mất.")
         }
         .onOpenURL { url in
             if url.host == "copy" {
@@ -389,10 +400,10 @@ struct ContentView: View {
                     emptyHistory
                 } else {
                     let visible = Array(store.items.prefix(60))
-                    ForEach(Array(visible.indices), id: \.self) { index in
-                        historyRow(visible[index])
+                    ForEach(Array(visible.enumerated()), id: \.element.id) { pair in
+                        historyRow(pair.element)
 
-                        if index < visible.count - 1 {
+                        if pair.offset < visible.count - 1 {
                             Rectangle()
                                 .fill(Color.white.opacity(0.06))
                                 .frame(height: 1)
@@ -408,12 +419,59 @@ struct ContentView: View {
                             .padding(.vertical, 10)
                     }
                 }
+
+                Rectangle()
+                    .fill(Color.white.opacity(0.06))
+                    .frame(height: 1)
+
+                trashLink
             }
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .background(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(Color.white.opacity(0.05))
             )
         }
+    }
+
+    /// Dòng mở Thùng rác ở cuối thẻ bảng tạm
+    private var trashLink: some View {
+        Button {
+            showTrash = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "trash")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(store.trash.isEmpty ? Color.white.opacity(0.4) : Color(hex: 0xFF9F0A))
+
+                Text("Thùng rác")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.85))
+
+                if !store.trash.isEmpty {
+                    Text("\(store.trash.count)")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Color(hex: 0xFF9F0A).opacity(0.85)))
+                }
+
+                Spacer(minLength: 6)
+
+                Text(store.trash.isEmpty ? "trống" : "chạm để khôi phục")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.white.opacity(0.3))
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.28))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 13)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var emptyHistory: some View {
@@ -435,110 +493,26 @@ struct ContentView: View {
     }
 
     private func historyRow(_ item: ClipEntry) -> some View {
-        let flashing = flashID == item.id
-
-        return HStack(spacing: 12) {
-            thumbnail(item, entry: item)
-                .frame(width: 42, height: 42)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .highPriorityGesture(
-                    TapGesture().onEnded { tapThumbnail(item) }
-                )
-                .accessibilityLabel(item.isImage ? "Xem ảnh to" : "Sao chép nội dung")
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.isImage ? "Ảnh — chạm ảnh để xem to" : item.preview)
-                    .font(.system(size: 14))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-
-                Text(item.createdAt.formatted(.relative(presentation: .named)))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.4))
-            }
-
-            Spacer(minLength: 8)
-
-            Button {
-                copyItem(item)
-            } label: {
-                Image(systemName: flashing ? "checkmark" : "doc.on.doc")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(flashing ? Color.green : accent)
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.green.opacity(flashing ? 0.18 : 0))
-        )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            copyItem(item)
-        }
-        .contextMenu {
-            if item.isImage {
-                Button {
-                    tapThumbnail(item)
-                } label: {
-                    Label("Xem ảnh to", systemImage: "arrow.up.left.and.arrow.down.right")
+        ClipRowView(
+            item: item,
+            thumb: store.image(for: item),
+            isOpen: openRow == item.id,
+            flashing: flashID == item.id,
+            accent: accent,
+            onCopy: { copyItem(item) },
+            onThumb: { tapThumbnail(item) },
+            onDelete: {
+                withAnimation(.easeOut(duration: 0.22)) {
+                    store.moveToTrash(item)
                 }
-            }
-            Button {
-                copyItem(item)
-            } label: {
-                Label("Sao chép lại", systemImage: "doc.on.doc")
-            }
-            Button(role: .destructive) {
-                store.delete(item)
+                if openRow == item.id { openRow = nil }
                 island.sync(items: store.items)
-            } label: {
-                Label("Xoá mục này", systemImage: "trash")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func thumbnail(_ item: ClipEntry, entry: ClipEntry) -> some View {
-        if item.isImage, let image = store.image(for: item) {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-                )
-                .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(3)
-                        .background(Circle().fill(Color.black.opacity(0.55)))
-                        .padding(3)
-                }
-        } else if item.isImage {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color(hex: 0x1F6FEB).opacity(0.22))
-                Image(systemName: "photo")
-                    .font(.system(size: 15))
-                    .foregroundStyle(accent)
-            }
-        } else {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color(hex: 0x2AA198).opacity(0.18))
-                Image(systemName: "text.alignleft")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color(hex: 0x4FD1C5))
-            }
-        }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                say("Đã chuyển vào thùng rác — vẫn khôi phục được")
+            },
+            onOpen: { openRow = item.id },
+            onClose: { if openRow == item.id { openRow = nil } }
+        )
     }
 
     // MARK: - Actions
@@ -582,25 +556,43 @@ struct ContentView: View {
             say("Mục này không còn trong bảng tạm")
             return
         }
-        if store.copyToPasteboard(entry) {
-            island.markCopied(entry.id)
-            flash(entry.id)
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            Notifier.shared.copied(detail: "Ảnh")
-        } else {
-            say("Không đọc được ảnh này")
+
+        var ok = false
+        withAnimation(.easeInOut(duration: 0.28)) {
+            ok = store.copyToPasteboard(entry)
         }
+
+        guard ok else {
+            say("Không đọc được ảnh này")
+            return
+        }
+
+        island.sync(items: store.items)
+        island.markCopied(entry.id)
+        flash(entry.id)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Notifier.shared.copied(detail: "Ảnh")
     }
 
     private func copyItem(_ item: ClipEntry) {
-        if store.copyToPasteboard(item) {
-            island.markCopied(item.id)
-            flash(item.id)
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            Notifier.shared.copied(detail: item.isImage ? "Ảnh" : item.preview)
-        } else {
-            say("Mục này không còn đọc được")
+        var ok = false
+        withAnimation(.easeInOut(duration: 0.28)) {
+            ok = store.copyToPasteboard(item)
         }
+
+        guard ok else {
+            say("Mục này không còn đọc được")
+            return
+        }
+
+        // Vừa copy -> mục nhảy lên đầu danh sách (ClipStorage.promote), đảo động cập nhật theo
+        island.sync(items: store.items)
+        island.markCopied(item.id)
+        flash(item.id)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Notifier.shared.copied(detail: item.isImage ? "Ảnh" : item.preview)
+
+        if openRow != nil { openRow = nil }
     }
 
     /// Loé xanh cả dòng trong ~0,9 giây rồi trả lại bình thường
@@ -634,9 +626,16 @@ struct ContentView: View {
             return
         }
 
-        if store.copyToPasteboard(entry) {
+        var ok = false
+        withAnimation(.easeInOut(duration: 0.28)) {
+            ok = store.copyToPasteboard(entry)
+        }
+
+        if ok {
+            island.sync(items: store.items)
             island.markCopied(entry.id)
             flash(entry.id)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
             Notifier.shared.copied(detail: entry.isImage ? "Ảnh" : entry.preview)
         } else {
             say("Không đọc được mục này (file ảnh có thể đã bị xoá)")
@@ -645,6 +644,418 @@ struct ContentView: View {
 
     private func say(_ text: String) {
         Notifier.shared.info(text)
+    }
+}
+
+// MARK: - Một dòng bảng tạm: vuốt nhẹ hiện nút Xoá, vuốt mạnh xoá luôn
+
+private struct ClipRowView: View {
+    let item: ClipEntry
+    let thumb: UIImage?
+    let isOpen: Bool
+    let flashing: Bool
+    let accent: Color
+
+    var onCopy: () -> Void
+    var onThumb: () -> Void
+    var onDelete: () -> Void
+    var onOpen: () -> Void
+    var onClose: () -> Void
+
+    @GestureState private var dragX: CGFloat = 0
+
+    private let actionWidth: CGFloat = 84
+    private let fullSwipe: CGFloat = 150
+    private let red = Color(hex: 0xFF3B30)
+    private let rowBG = Color(hex: 0x161617)
+
+    private var baseOffset: CGFloat { isOpen ? -actionWidth : 0 }
+
+    /// Vị trí dòng sau khi kéo. Quá bề rộng nút thì giảm tốc (rubber band).
+    private var currentOffset: CGFloat {
+        let x = baseOffset + dragX
+        if x > 0 { return 0 }
+        if x < -actionWidth {
+            let extra = -x - actionWidth
+            return -(actionWidth + extra * 0.6)
+        }
+        return x
+    }
+
+    /// Đã vuốt đủ mạnh để xoá luôn chưa
+    private var pastThreshold: Bool { currentOffset < -fullSwipe }
+
+    private var swipe: some Gesture {
+        DragGesture(minimumDistance: 14)
+            .updating($dragX) { value, state, _ in
+                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                state = value.translation.width
+            }
+            .onEnded { value in
+                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+
+                let total = baseOffset + value.translation.width
+                if total < -fullSwipe {
+                    // Vuốt mạnh qua trái -> xoá luôn, cho vào thùng rác
+                    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                    onDelete()
+                } else if total < -actionWidth * 0.5 {
+                    // Vuốt nhẹ -> mở nút Xoá
+                    onOpen()
+                } else {
+                    onClose()
+                }
+            }
+    }
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            // Nền đỏ nằm sau — chỉ lộ ra khi dòng bị đẩy sang trái
+            Rectangle()
+                .fill(red)
+
+            // Nhãn trên nền đỏ (hiện khi đã vuốt)
+            if currentOffset < -6 {
+                HStack(spacing: 5) {
+                    Image(systemName: pastThreshold ? "trash.fill" : "trash")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text(pastThreshold ? "Xoá luôn" : "Xoá")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .padding(.trailing, 16)
+                .allowsHitTesting(false)
+            }
+
+            rowContent
+                .background(rowBG)
+                .offset(x: currentOffset)
+                .animation(.interactiveSpring(response: 0.32, dampingFraction: 0.86), value: isOpen)
+
+            // Vùng bấm của nút Xoá (khi đang mở)
+            if isOpen {
+                Button {
+                    UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+                    onDelete()
+                } label: {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.001))
+                        .frame(width: actionWidth)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Xoá mục này")
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contentShape(Rectangle())
+        .simultaneousGesture(swipe)
+    }
+
+    private var rowContent: some View {
+        HStack(spacing: 12) {
+            thumbnail
+                .frame(width: 42, height: 42)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .highPriorityGesture(
+                    TapGesture().onEnded { onThumb() }
+                )
+                .accessibilityLabel(item.isImage ? "Xem ảnh to" : "Sao chép nội dung")
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.isImage ? "Ảnh — chạm ảnh để xem to" : item.preview)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+
+                Text(item.createdAt.formatted(.relative(presentation: .named)))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.4))
+            }
+
+            Spacer(minLength: 8)
+
+            Button {
+                onCopy()
+            } label: {
+                Image(systemName: flashing ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(flashing ? Color.green : accent)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.green.opacity(flashing ? 0.18 : 0))
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if isOpen {
+                onClose()
+            } else {
+                onCopy()
+            }
+        }
+        .contextMenu {
+            if item.isImage {
+                Button {
+                    onThumb()
+                } label: {
+                    Label("Xem ảnh to", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+            }
+            Button {
+                onCopy()
+            } label: {
+                Label("Sao chép lại", systemImage: "doc.on.doc")
+            }
+            Button(role: .destructive) {
+                onDelete()
+            } label: {
+                Label("Xoá (vào thùng rác)", systemImage: "trash")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var thumbnail: some View {
+        if item.isImage, let image = thumb {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                )
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(3)
+                        .background(Circle().fill(Color.black.opacity(0.55)))
+                        .padding(3)
+                }
+        } else if item.isImage {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(hex: 0x1F6FEB).opacity(0.22))
+                Image(systemName: "photo")
+                    .font(.system(size: 15))
+                    .foregroundStyle(accent)
+            }
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(hex: 0x2AA198).opacity(0.18))
+                Image(systemName: "text.alignleft")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color(hex: 0x4FD1C5))
+            }
+        }
+    }
+}
+
+// MARK: - Thùng rác
+
+struct TrashView: View {
+    @EnvironmentObject private var store: ClipStorage
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var confirmEmpty = false
+
+    private let bg = Color(hex: 0x0A0A0B)
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                bg.ignoresSafeArea()
+
+                if store.trash.isEmpty {
+                    empty
+                } else {
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 10) {
+                            Text("Mục bị xoá nằm ở đây. Chạm ↺ để khôi phục lên đầu bảng tạm.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.white.opacity(0.45))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 4)
+
+                            VStack(spacing: 0) {
+                                ForEach(Array(store.trash.enumerated()), id: \.element.id) { pair in
+                                    TrashRowView(entry: pair.element)
+
+                                    if pair.offset < store.trash.count - 1 {
+                                        Rectangle()
+                                            .fill(Color.white.opacity(0.06))
+                                            .frame(height: 1)
+                                            .padding(.leading, 60)
+                                    }
+                                }
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                            .background(
+                                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                                    .fill(Color.white.opacity(0.05))
+                            )
+                        }
+                        .padding(16)
+                    }
+                }
+            }
+            .navigationTitle("Thùng rác (\(store.trash.count))")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Xong") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if !store.trash.isEmpty {
+                        Button(role: .destructive) {
+                            confirmEmpty = true
+                        } label: {
+                            Text("Xoá hết")
+                        }
+                    }
+                }
+            }
+            .confirmationDialog(
+                "Xoá vĩnh viễn toàn bộ thùng rác?",
+                isPresented: $confirmEmpty,
+                titleVisibility: .visible
+            ) {
+                Button("Xoá vĩnh viễn", role: .destructive) {
+                    store.emptyTrash()
+                }
+                Button("Huỷ", role: .cancel) { }
+            } message: {
+                Text("Không khôi phục lại được nữa, kể cả ảnh đã lưu.")
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private var empty: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "trash")
+                .font(.system(size: 30, weight: .light))
+                .foregroundStyle(.white.opacity(0.25))
+            Text("Thùng rác trống")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.white.opacity(0.7))
+            Text("Vuốt sang trái một dòng trong bảng tạm để xoá — mục đó sẽ nằm ở đây.")
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.38))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 40)
+        }
+    }
+}
+
+private struct TrashRowView: View {
+    let entry: TrashEntry
+
+    @EnvironmentObject private var store: ClipStorage
+    @State private var confirmDelete = false
+
+    private let accent = Color(hex: 0x4FC3F7)
+
+    var body: some View {
+        HStack(spacing: 12) {
+            thumbnail
+                .frame(width: 42, height: 42)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(entry.isImage ? "Ảnh" : entry.preview)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .lineLimit(2)
+
+                Text("Đã xoá " + entry.deletedAt.formatted(.relative(presentation: .named)))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.4))
+            }
+
+            Spacer(minLength: 6)
+
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.easeOut(duration: 0.22)) {
+                    _ = store.restore(entry)
+                }
+            } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Khôi phục")
+
+            Button {
+                confirmDelete = true
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color(hex: 0xFF453A))
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Xoá vĩnh viễn")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .confirmationDialog(
+            "Xoá vĩnh viễn mục này?",
+            isPresented: $confirmDelete,
+            titleVisibility: .visible
+        ) {
+            Button("Xoá vĩnh viễn", role: .destructive) {
+                store.deletePermanently(entry)
+            }
+            Button("Huỷ", role: .cancel) { }
+        } message: {
+            Text("Không khôi phục lại được nữa.")
+        }
+    }
+
+    @ViewBuilder
+    private var thumbnail: some View {
+        if entry.isImage, let image = store.image(for: entry.asEntry) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                )
+        } else if entry.isImage {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(hex: 0x1F6FEB).opacity(0.22))
+                Image(systemName: "photo")
+                    .font(.system(size: 15))
+                    .foregroundStyle(accent)
+            }
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(hex: 0x2AA198).opacity(0.18))
+                Image(systemName: "text.alignleft")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color(hex: 0x4FD1C5))
+            }
+        }
     }
 }
 

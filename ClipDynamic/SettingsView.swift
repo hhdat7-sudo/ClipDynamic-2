@@ -49,12 +49,14 @@ struct SettingsView: View {
                 }
             }
             .confirmationDialog("Xoá toàn bộ bảng tạm?", isPresented: $confirmClearClips, titleVisibility: .visible) {
-                Button("Xoá hết", role: .destructive) {
+                Button("Xoá hết \(store.items.count) mục", role: .destructive) {
                     store.clearAll()
                     island.sync(items: store.items)
-                    say("Đã xoá hết bảng tạm")
+                    say("Đã chuyển vào thùng rác")
                 }
                 Button("Huỷ", role: .cancel) { }
+            } message: {
+                Text("Các mục sẽ được chuyển vào Thùng rác — vẫn khôi phục được.")
             }
             .confirmationDialog("Bỏ gán tất cả ô lối tắt?", isPresented: $confirmClearSlots, titleVisibility: .visible) {
                 Button("Bỏ gán hết", role: .destructive) {
