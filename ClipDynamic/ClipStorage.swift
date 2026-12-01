@@ -26,6 +26,8 @@ final class ClipStorage: ObservableObject {
 
     /// Mới nhất ở index 0
     @Published private(set) var items: [ClipEntry] = []
+    /// Thùng rác — mục bị xoá, giữ 30 ngày rồi tự dọn
+    @Published private(set) var trashedItems: [ClipEntry] = []
 
     private let fm = FileManager.default
 
@@ -33,11 +35,14 @@ final class ClipStorage: ObservableObject {
         fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
     private var imgDir: URL { root.appendingPathComponent("img", isDirectory: true) }
-    private var fileURL: URL { root.appendingPathComponent("clips.json") }
+    private var fileURL: URL  { root.appendingPathComponent("clips.json") }
+    private var trashURL: URL { root.appendingPathComponent("trash.json") }
 
     private init() {
         try? fm.createDirectory(at: imgDir, withIntermediateDirectories: true)
         load()
+        loadTrash()
+        purgeExpiredTrash()
     }
 
     // MARK: - Load / Save
@@ -51,6 +56,17 @@ final class ClipStorage: ObservableObject {
     private func persist() {
         guard let data = try? JSONEncoder().encode(items) else { return }
         try? data.write(to: fileURL, options: .atomic)
+    }
+
+    private func loadTrash() {
+        guard let data = try? Data(contentsOf: trashURL),
+              let list = try? JSONDecoder().decode([ClipEntry].self, from: data) else { return }
+        trashedItems = list
+    }
+
+    private func persistTrash() {
+        guard let data = try? JSONEncoder().encode(trashedItems) else { return }
+        try? data.write(to: trashURL, options: .atomic)
     }
 
     // MARK: - Đọc clipboard
@@ -170,17 +186,68 @@ final class ClipStorage: ObservableObject {
         persist()
     }
 
-    // MARK: - Xoá thủ công
+    // MARK: - Xoá thủ công (chuyển vào thùng rác)
 
     func delete(_ entry: ClipEntry) {
-        removeImageFile(entry)
         items.removeAll { $0.id == entry.id }
         persist()
+        // Đưa vào thùng rác — không xoá file ảnh ngay
+        if !trashedItems.contains(where: { $0.id == entry.id }) {
+            trashedItems.insert(entry, at: 0)
+            persistTrash()
+        }
     }
 
     func clearAll() {
-        for e in items { removeImageFile(e) }
+        for e in items {
+            if !trashedItems.contains(where: { $0.id == e.id }) {
+                trashedItems.insert(e, at: 0)
+            }
+        }
         items.removeAll()
+        persist()
+        persistTrash()
+    }
+
+    // MARK: - Thùng rác
+
+    func restoreFromTrash(_ entry: ClipEntry) {
+        trashedItems.removeAll { $0.id == entry.id }
+        persistTrash()
+        var e = entry
+        e.createdAt = Date()
+        items.insert(e, at: 0)
+        persist()
+    }
+
+    func deleteFromTrash(_ entry: ClipEntry) {
+        removeImageFile(entry)
+        trashedItems.removeAll { $0.id == entry.id }
+        persistTrash()
+    }
+
+    func clearTrash() {
+        for e in trashedItems { removeImageFile(e) }
+        trashedItems.removeAll()
+        persistTrash()
+    }
+
+    private func purgeExpiredTrash() {
+        let cutoff = Date().addingTimeInterval(-30 * 86_400)
+        let expired = trashedItems.filter { $0.createdAt < cutoff }
+        guard !expired.isEmpty else { return }
+        for e in expired { removeImageFile(e) }
+        trashedItems.removeAll { $0.createdAt < cutoff }
+        persistTrash()
+    }
+
+    // MARK: - Đưa mục lên đầu (sau khi sao chép trong app)
+
+    func promoteToTop(_ entry: ClipEntry) {
+        guard let idx = items.firstIndex(where: { $0.id == entry.id }), idx != 0 else { return }
+        var e = items.remove(at: idx)
+        e.createdAt = Date()
+        items.insert(e, at: 0)
         persist()
     }
 
